@@ -1,56 +1,78 @@
-
 """
 cli.py
 ------
-Command-line interface for the Web Search Agent.
+Ask OmniQuery a question from the terminal.
 
 Usage
 -----
   python cli.py "What is the capital of France?"
-  python cli.py "What is the latest OpenAI news?" --verbose
+  python cli.py "I'm Priya Shah. Who won the most recent F1 race?" --verbose
 
-The CLI invokes the same LangGraph agent as the FastAPI server,
-so results are identical to what you'd get via POST /ask.
+The CLI runs the same agent as POST /ask, with the same privacy step:
+personal details are masked before the model reads the question, and
+restored in the answer on this machine. Nothing is saved to the database.
 """
 
-import sys
 import argparse
-
 import os
+import sys
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from app.graph import agent_graph
-from app.logger import logger
+from langchain_core.messages import HumanMessage
+
+from app.anonymizer import anonymize, deanonymize
+from app.graph import run_agent_traced
+
+
+def ask(query: str) -> dict:
+    """Mask *query*, run the agent, and restore the answer."""
+    masked_query, mapping = anonymize(query, {})
+    result = run_agent_traced([HumanMessage(content=masked_query)])
+    return {
+        "answer": deanonymize(result.answer, mapping),
+        "source": result.source,
+        "model_query": masked_query,
+        "masked": len(mapping),
+        "searches": result.searches,
+        "sources": result.sources,
+    }
+
 
 def run_query(query: str, verbose: bool = False) -> None:
     """Run the agent on a single query and print the result."""
-    if verbose:
-        print(f"\n🔍  Query  : {query}")
-        print("⏳  Thinking...\n")
-
     try:
-        final_state: dict = agent_graph.invoke({"query": query})
+        result = ask(query)
     except Exception as exc:
-        print(f"❌  Error: {exc}", file=sys.stderr)
+        print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    answer   = final_state.get("answer", "No answer generated.")
-    decision = final_state.get("decision", "SEARCH")
-    source   = "llm" if decision == "ANSWER" else "web_search"
-
     if verbose:
-        print(f"📡  Source  : {source}")
-        print(f"🗂️  Decision: {decision}\n")
-        print("─" * 60)
+        print(f"Model read : {result['model_query']}")
+        print(f"Masked     : {result['masked']} detail(s)")
+        if result["searches"]:
+            for search in result["searches"]:
+                print(f"Sent       : {search}")
+        else:
+            print("Sent       : nothing left this machine")
+        print("-" * 60)
 
-    print(f"\n💬  Answer:\n{answer}\n")
+    print(result["answer"])
 
-    if verbose:
-        print("─" * 60)
+    if verbose and result["sources"]:
+        print("-" * 60)
+        for source in result["sources"]:
+            print(f"{source['title']}\n  {source['url']}")
+
 
 def main() -> None:
+    # Windows uses cp1252 when output is piped; force UTF-8 so answers with
+    # non-ASCII characters can be redirected to a file.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
-        description="Web Search Agent CLI — ask any question.",
+        description="Ask OmniQuery a question. Personal details are masked before the model reads it.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Examples:\n"
@@ -62,10 +84,11 @@ def main() -> None:
     parser.add_argument(
         "-v", "--verbose",
         action="store_true",
-        help="Show decision and source details.",
+        help="Show what the model read, what was sent, and the sources.",
     )
     args = parser.parse_args()
     run_query(args.query, verbose=args.verbose)
+
 
 if __name__ == "__main__":
     main()
