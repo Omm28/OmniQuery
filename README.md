@@ -1,247 +1,197 @@
 # OmniQuery
 
-> AI-powered web search agent built with a local LLM stack (Ollama + LangChain + LangGraph), featuring a secure ReAct architecture, OAuth 2.0 authentication, robust PII anonymization, and smart context isolation.
+A research assistant that runs on a local model. Your questions stay on your machine. The only thing that ever leaves is a web search query, and the app shows you every one.
 
----
+![A conversation in OmniQuery: the question, the masked version the model read, an answer with its sources, and a red EXIT stamp showing the search query that left the laptop](./assets/conversation.png)
 
-## 🚀 Overview
+## Privacy first
 
-OmniQuery is a full-stack, secure AI application that enables users to interact with a smart web search agent. Following a recent major architectural upgrade, the application has evolved from a simple structured graph pipeline into a dynamic **ReAct Agent** pattern.
+Most "chat with search" apps send everything you type to someone else's servers. OmniQuery works the other way round. The model runs on your own GPU through [Ollama](https://ollama.com/), so a question only leaves your machine when the model decides it needs the web, and even then it doesn't go out as you typed it.
 
-It leverages local LLMs for query understanding and tool orchestration, maintaining a clean, modular backend designed for enterprise-grade extensibility, security, and scalability.
+![Animation: a question is typed on the laptop, the name in it is masked as PERSON_1, the local model decides to search, only the search query crosses to the web and gets an EXIT stamp, sources come back, and the answer appears with a record of what left](./assets/workflow.svg)
 
----
+### What stays and what leaves
 
-## 🖥️ System Requirements
+| | Where it goes |
+|---|---|
+| Your question, as typed | Nowhere. It stays on this machine. |
+| The question the model reads | The local model only, with personal details replaced by placeholders |
+| A web search query | [Tavily](https://tavily.com/), written by the model from the masked question |
+| Conversation history | A SQLite file on this machine |
+| Your GitHub identity | Used for sign-in only, so each person sees only their own conversations |
 
-Running a local LLM and NLP anonymization requires specific hardware capabilities:
+### Personal details are masked before the model reads them
 
-- **RAM**: Minimum 16GB (32GB recommended for seamless multitasking).
-- **GPU (Optional but highly recommended)**: Running `llama3:8b` via Ollama is significantly faster on a dedicated GPU (e.g., NVIDIA RTX 3060/4060 with 8GB+ VRAM or Apple Silicon M-series). It can run on CPU, but generation will be slow. Older generation GPUs will work too, but will be slower
-- **Disk Space**: ~6-8GB for the NLP models and local LLM runtime.
-
----
-
-## 🧠 Architecture
-
-OmniQuery uses a **LangGraph-powered ReAct workflow** alongside a rigorous FastAPI backend:
-
-- **ReAct Agent** → Dynamically decides whether to rely on internal knowledge or invoke external tools (Web Search).
-- **Tools** → Modular capabilities provided to the LLM (e.g., Tavily/SerpAPI web search).
-- **Middleware** → Request interception (Profanity Filtering, Session Management).
-- **Security & Privacy Layer** → Microsoft Presidio PII anonymization occurs _before_ LLM execution, with de-anonymization applied to the final output.
-- **State Management** → Persistent semantic context isolation and conversation caching.
-
-### 🔄 High-Level Flow
+Before the model sees your question, [Microsoft Presidio](https://microsoft.github.io/presidio/) finds names, email addresses, phone numbers, locations, card numbers and other personal details. It replaces each one with a placeholder:
 
 ```
-User Input
-   ↓
-Auth Verification (GitHub OAuth 2.0)
-   ↓
-Middleware (Profanity Filter)
-   ↓
-PII Anonymization (Presidio Analyzer & Anonymizer)
-   ↓
-Smart Context Isolation (Topic-shift detection)
-   ↓
-LangGraph ReAct Execution (LLM + Tool calling logic)
-   ↓
-PII De-anonymization (Restoring original entities)
-   ↓
-Database Persistence (SQLModel ORM)
-   ↓
-Frontend Rendering
+You type:        I'm Priya Shah. Who won the most recent F1 race?
+The model reads: I'm <PERSON_1>. Who won the most recent F1 race?
+Search sent:     F1 recent race winner December 16, 2026
 ```
 
----
+The model works only with the placeholders, so any search query it writes can only contain placeholders too. When the answer comes back, the placeholders are swapped back for the real values on your machine. Earlier turns of the conversation are masked the same way, so the same person gets the same placeholder throughout.
 
-## ✨ Key Features (v2.0)
+The interface shows this under your question, as **The model read**, with each masked detail in red.
 
-- **ReAct Tool-Calling Agent:** The LLM actively chooses when and how to search the web based on the prompt context rather than relying on static processing nodes.
-- **GitHub OAuth 2.0:** Secure, HTTP-only cookie-based session management ensuring strict multi-user data isolation.
-- **Advanced Privacy (Data Anonymization):** Automatically detecting, redacting, and restoring sensitive user data (PII) mid-flight, ensuring the LLM never sees raw user secrets.
-- **Smart Context Management:** Custom Jaccard-similarity topic-shift detection prevents "entity bleed", isolating unrelated conversational turns dynamically.
-- **Local Inferencing Migration:** Optimized to run fully localized workflows utilizing `langchain-ollama` (e.g., `llama3:8b`).
-- 🗂️ **Robust Conversation Persistence:** Managed by `SQLModel` ORM mapping to an underlying SQLite database.
-- 🗑️ **Conversation Management:** Users have full control to view and permanently delete their isolated chat histories.
-- 🌐 **Refined Frontend:** A responsive Vanilla JavaScript UI with dynamic history loading, sleek sidebar integration, and a dedicated callback-handled login interface.
+### Every search is stamped
 
----
+When an answer used the web, it carries a red **EXIT** stamp with the exact query that left the laptop, plus the date and time. Underneath are the pages the model read, as links. An answer the model gave from its own knowledge gets no stamp, and its passport-style code line ends in `NOTHING<LEFT<THIS<LAPTOP`.
 
-## 🔌 API Endpoints
+The stamp is built from what the agent actually sent, not from a description of it. You never have to trust a claim that nothing left; you can see what did.
 
-### Agent Interaction
+### Limits worth knowing
 
-**POST /ask**
+- **Masking can remove what a search needs.** "What's the weather in Pune?" masks Pune as `<LOCATION_1>`, so the search goes out as `weather in <LOCATION_1> today` and finds nothing. That's the right call for privacy, but the answer suffers.
+- **History is stored unmasked**, in a local SQLite file, so you can read your own conversations back. It never leaves the machine, but anyone with access to the machine can read it.
+- **Presidio is a statistical model.** It catches most names and contact details, not all of them. Unusual names or details written in an unusual way can slip through.
+- **Sign-in uses GitHub.** Signing in tells GitHub you used the app; your questions are never sent there.
 
-Request:
+## Screens
 
-```json
-{
-  "query": "Who won the NBA finals last year?",
-  "conversation_id": "optional-uuid-here"
-}
+| New question | Sign in |
+|---|---|
+| ![The empty page: three steps explaining masking, answering and stamping, a dashed "No exits yet" stamp space, and example questions](./assets/new-question.png) | ![The sign-in page, styled as a passport data page listing the model, the search provider, the privacy approach and what leaves the machine](./assets/sign-in.png) |
+
+<img src="./assets/mobile.png" alt="The same conversation on a phone" width="300" align="right" />
+
+The design borrows from a passport, because that's what a privacy boundary is: the conversation stays on the inside pages, and anything that crosses the border gets stamped. A navy cover holds your history, the pages are security paper, and red ink appears only for what left the machine and for masked details. Each answer ends in a machine-readable line like the bottom of a passport page, recording what happened: `WEB<<1<SEARCH<<16DEC2026<<MASKED<1`.
+
+The design system is written up in [DESIGN.md](DESIGN.md). The interface is plain HTML, CSS and JavaScript, with no build step, self-hosted fonts and no third-party scripts.
+
+<br clear="right" />
+
+## How it works
+
+```mermaid
+flowchart LR
+    Q[Your question] --> A[Sign-in check]
+    A --> F[Word filter]
+    F --> M[Presidio masks<br/>personal details]
+    M --> R{Local model:<br/>needs the web?}
+    R -- no --> L[Answer from<br/>the model]
+    R -- yes --> S[Tavily search<br/>masked query]
+    S --> L2[Model reads results<br/>up to 3 searches]
+    L --> U[Placeholders swapped<br/>back on your machine]
+    L2 --> U
+    U --> D[(SQLite)]
+    U --> V[Answer, sources<br/>and EXIT stamp]
 ```
 
-Response:
+The animation above is generated by `scripts/make_workflow_svg.py` (plain SVG, no dependencies).
 
-```json
-{
-  "answer": "The Boston Celtics won the NBA Finals last year...",
-  "source": "web_search",
-  "conversation_id": "abc-123-uuid"
-}
-```
+The agent is a [LangGraph](https://langchain-ai.github.io/langgraph/) ReAct loop. A short routing prompt asks the model whether the question needs current information. If it does, the model gets a `web_search` tool and may call it up to three times before it must answer. Questions about recent events ("today", "this week", "latest") are searched in recent news only; others search the whole web. When you change subject, a topic-shift check tells the model to set the earlier turns aside, so details from one question don't bleed into the next.
 
----
+## How accurate is it
 
-### History Management
+`eval/` holds an end-to-end evaluation: 54 questions run against the real model and real search. There are 18 general-knowledge questions, 20 about named 2025–26 events, and 16 hard ones that match what people actually ask ("Monday Night Football score this week", "Arsenal's next match"). Every failure is traced to a stage: the routing decision, the query the model wrote, the search results, or the model's reading of them.
 
-- **GET /history** → Retrieve a list of the current user's past conversations.
-- **GET /history/{conversation_id}** → Retrieves stored messages for a specific conversation.
-- **DELETE /history/{conversation_id}** → Permanently deletes the selected conversation for the user.
+With `llama3.1:8b` on an RTX 2060 (6 GB):
 
----
+| Questions | Correct |
+|---|---|
+| General knowledge | 100% |
+| Named recent events | 100% |
+| Hard, recent sports and live results | 75–81% |
 
-## 🛠️ Tech Stack
+The median answer takes 8.8 seconds. The full method, the comparison with three Qwen models, and the search fixes the eval led to are in [eval/README.md](eval/README.md).
 
-- **Backend:** FastAPI (Python)
-- **Agent Orchestration:** LangGraph + LangChain Core + Ollama
-- **Database / ORM:** SQLite + SQLModel (SQLAlchemy 2.0 + Pydantic)
-- **Privacy Engine:** Microsoft Presidio (spacy)
-- **Authentication:** Authlib (OAuth 2.0 / GitHub), PyJWT
-- **Frontend:** HTML, CSS, JavaScript (Vanilla)
+## Running it
 
----
-
-## 📁 Project Structure
-
-```
-OmniQuery/
-│── app/                # Core backend logic
-│   ├── auth/           # OAuth 2.0 routing and dependencies
-│   ├── middleware/     # Custom HTTP layers (Profanity filter, sessions)
-│   ├── tools/          # ReAct Tools (e.g., search.py)
-│   ├── graph.py        # LangGraph workflow router
-│   ├── nodes.py        # Agent execution and Context Isolation
-│   ├── anonymizer.py   # Microsoft Presidio implementation
-│   ├── database.py     # SQLModel connection and CRUD
-│   ├── models.py       # ORM Database schemas
-│   ├── main.py         # FastAPI application entry point
-│   └── ...
-│
-│── frontend/           # Static assets (HTML, CSS, JS)
-│── run.py              # Application runner
-│── requirements.txt    # Project dependencies
-│── .env.example        # Environment variable template
-```
-
-## 🖥️ UI Preview
-
-### 🔐 Login Gateway
-
-![Login Interface](./assets/login.png)
-
-> Secure OAuth 2.0 entry point where users authenticate via GitHub before accessing the agent.
-
----
-
-### 💬 Chat Interface
-
-![Chat Interface](./assets/chat.png)
-
-> Main interaction screen where users send queries and receive responses from the ReAct AI agent.
-
----
-
-### 📜 Conversation History Sidebar
-
-![Sidebar](./assets/sidebar.png)
-
-> Sidebar displaying past conversations, supporting full session reloading and permanent deletion.
-
----
-
-### ⚙️ System Flow
-
-![System Flow](./assets/flow.png)
-
-> Visual representation of the ReAct sequence execution pathway.
-
-## ⚙️ Setup & Run
-
-### 1. Clone the repository
+You need Python 3.10+, [Ollama](https://ollama.com/), a [Tavily](https://tavily.com/) API key (the free tier is enough) and a GitHub OAuth app. An 8B model runs best on a GPU with 6 GB or more (the eval ran on an RTX 2060). Older GPUs and CPU-only machines work too, just more slowly.
 
 ```bash
 git clone https://github.com/Omm28/OmniQuery.git
 cd OmniQuery
-```
-
-### 2. Configure Environment
-
-Copy the `.env.example` file to create your own configuration:
-
-```bash
+python -m venv .venv
+.venv\Scripts\activate            # Windows; on macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python -m spacy download en_core_web_lg
+ollama pull llama3.1:8b
 cp .env.example .env
 ```
 
-Your `.env` file must contain these critical variables:
+Fill in `.env`:
 
-```ini
-# LLM Provider (Ollama)
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=llama3.1:8b
+- `TAVILY_API_KEY`: from your Tavily dashboard.
+- `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`: create an OAuth app at [github.com/settings/developers](https://github.com/settings/developers) with the callback URL `http://localhost:8000/auth/callback`.
+- `JWT_SECRET_KEY`: any long random string, for example from `python -c "import secrets; print(secrets.token_hex(32))"`.
 
-# Search Provider Sandbox
-TAVILY_API_KEY=your_tavily_key_here
-SEARCH_MAX_RESULTS=5
-
-# GitHub OAuth App (Create via GitHub settings)
-GITHUB_CLIENT_ID=your_github_client_id
-GITHUB_CLIENT_SECRET=your_github_client_secret
-GITHUB_REDIRECT_URI=http://localhost:8000/auth/callback
-
-# JWT & Session Security
-JWT_SECRET_KEY=your_strong_random_secret_here
-```
-
-### 3. Create virtual environment
-
-```bash
-python -m venv .venv
-.venv\Scripts\activate   # Windows
-# or manually source for macOS/Linux: source .venv/bin/activate
-```
-
-### 4. Install dependencies & NLP Models
-
-```bash
-pip install -r requirements.txt
-python -m spacy download en_core_web_lg  # Used for Presidio Anonymization
-```
-
-### 5. Run the application
-
-Ensure your local Ollama runtime is active, then execute:
+Then start Ollama and run:
 
 ```bash
 python run.py
 ```
 
----
+Open http://localhost:8000 and sign in with GitHub.
 
-## 🛠️ Troubleshooting
+There is also a terminal client. It masks personal details the same way, and `--verbose` prints what the model read and what was sent:
 
-If you encounter issues during setup or runtime, check these common failure points:
+```bash
+python cli.py "I'm Priya Shah. Who won the most recent F1 race?" --verbose
+```
 
-- **Missing SpaCy Model Error:** If `app/anonymizer.py` crashes, you likely forgot to download the space language model. Run `python -m spacy download en_core_web_lg`.
-- **Ollama Connection Refused:** The local inference engine cannot be reached. Ensure the Docker container or local application for [Ollama](https://ollama.com/) is running and listening on `http://localhost:11434`. Validate that you have run `ollama run llama3:8b` at least once to pull the model.
-- **GitHub Auth Redirect Mismatch:** If login callbacks fail, ensure the URL configured in your GitHub OAuth App settings _exactly_ matches the `GITHUB_REDIRECT_URI` in your `.env` (including the protocol, e.g., `http://localhost:8000/auth/callback`).
-- **Images Not Loading in UI:** Ensure you have compiled or stored your static UI preview graphics inside the `assets/` directory explicitly, or removed those blocks if tracking via strict markdown.
+### Tests
 
----
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
 
-## 📜 License
+The 72 tests use a stub PII analyzer, a stubbed agent and a temporary database, so they need neither Ollama nor the spaCy model. They cover the routing parser, the search limit, masking across turns, what each answer reports as sent, OAuth edge cases and database migration.
 
-This project is unlicensed
+## API
+
+`POST /ask` takes `{"query": "...", "conversation_id": "optional"}` and returns:
+
+```json
+{
+  "answer": "The most recent F1 race winner is Max Verstappen...",
+  "source": "web_search",
+  "conversation_id": "27486492-...",
+  "model_query": "I'm <PERSON_1>. Who won the most recent F1 race?",
+  "searches": ["F1 recent race winner December 16, 2026"],
+  "sources": [{"title": "F1 2026 Season: Results...", "url": "https://..."}],
+  "masked": 1,
+  "seconds": 27.0
+}
+```
+
+`source` is `llm`, `web_search` or `moderation`. `searches` holds the queries exactly as they were sent. `model_query` is present only when something was masked.
+
+| Endpoint | |
+|---|---|
+| `GET /history?limit=10` | Your conversations, newest first (limit 1–100) |
+| `GET /history/{id}` | Every message in one conversation, with what was sent for each |
+| `DELETE /history/{id}` | Deletes a conversation for good |
+| `GET /health` | Status and the model in use |
+
+All routes except `/health` and the sign-in pages need the session cookie.
+
+## Project layout
+
+```
+app/
+  main.py            FastAPI routes: /ask, /history, /health
+  graph.py           LangGraph agent; records the searches and sources of each run
+  nodes.py           Routing, search limit, topic-shift detection
+  anonymizer.py      Presidio masking and unmasking
+  tools/search.py    Tavily search with recency filtering
+  auth/              GitHub OAuth and JWT session cookie
+  database.py        SQLModel storage and schema migration
+  middleware/        Word filter
+frontend/            index.html, login.html, static/ (CSS, JS, fonts, SVG artwork)
+eval/                Evaluation harness, dataset and saved runs
+tests/               pytest suite
+scripts/             make_workflow_svg.py (README animation)
+cli.py               Terminal client (same masking, no history)
+DESIGN.md            Design system
+```
+
+## Built with
+
+FastAPI, LangGraph, LangChain and Ollama, Microsoft Presidio with spaCy, Tavily, SQLModel on SQLite, GitHub OAuth with PyJWT, and vanilla HTML, CSS and JavaScript.
+
+## License
+
+No license yet. All rights reserved by the author until one is added.
