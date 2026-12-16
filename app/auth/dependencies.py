@@ -9,7 +9,7 @@ from app.database import get_user_by_id
 _bearer_scheme = OAuth2PasswordBearer(tokenUrl="/auth/callback", auto_error=False)
 _AUTH_COOKIE = "oq_token"
 
-async def get_current_user(
+def get_current_user(
     request: Request,
     bearer_token: str | None = Depends(_bearer_scheme),
 ) -> dict:
@@ -42,11 +42,11 @@ async def get_current_user(
 
     return user
 
-async def get_optional_user(
+def get_optional_user(
     request: Request,
     bearer_token: str | None = Depends(_bearer_scheme),
 ) -> dict | None:
     try:
-        return await get_current_user(request, bearer_token)
+        return get_current_user(request, bearer_token)
     except HTTPException:
         return None

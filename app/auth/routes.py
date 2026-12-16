@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import secrets
+from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.auth.config import (
+    COOKIE_SECURE,
     GITHUB_AUTHORIZE_URL,
     GITHUB_CLIENT_ID,
     GITHUB_CLIENT_SECRET,
@@ -36,15 +38,26 @@ async def login(request: Request) -> RedirectResponse:
         "scope": "read:user user:email",
         "state": state,
     }
-    query_string = "&".join(f"{k}={v}" for k, v in params.items())
-    authorization_url = f"{GITHUB_AUTHORIZE_URL}?{query_string}"
+    authorization_url = f"{GITHUB_AUTHORIZE_URL}?{urlencode(params)}"
 
     logger.info("auth/login | redirecting to GitHub OAuth")
     return RedirectResponse(url=authorization_url)
 
 @router.get("/callback", summary="GitHub OAuth callback")
-async def callback(request: Request, code: str, state: str) -> RedirectResponse:
+async def callback(
+    request: Request,
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+) -> RedirectResponse:
     stored_state = request.session.pop("oauth_state", None)
+
+    # The user clicked "Cancel" on GitHub (error=access_denied), or GitHub
+    # reported another problem: send them back to the sign-in page.
+    if error or not code:
+        logger.info("auth/callback | no code from GitHub | error=%s", error)
+        return RedirectResponse(url="/login", status_code=302)
+
     if not stored_state or stored_state != state:
         logger.warning("auth/callback | CSRF state mismatch")
         raise HTTPException(
@@ -129,7 +142,7 @@ async def callback(request: Request, code: str, state: str) -> RedirectResponse:
         httponly=True,
         samesite="lax",
         max_age=JWT_EXPIRE_MINUTES * 60,
-        secure=False,
+        secure=COOKIE_SECURE,
     )
 
     logger.info("auth/callback | JWT cookie set, redirecting to /")
@@ -138,7 +151,7 @@ async def callback(request: Request, code: str, state: str) -> RedirectResponse:
 @router.get("/logout", summary="Clear JWT cookie and redirect")
 async def logout() -> RedirectResponse:
     response = RedirectResponse(url="/", status_code=302)
-    response.delete_cookie(key=AUTH_COOKIE, httponly=True, samesite="lax")
+    response.delete_cookie(key=AUTH_COOKIE, httponly=True, samesite="lax", secure=COOKIE_SECURE)
     logger.info("auth/logout | cookie cleared")
     return response
 

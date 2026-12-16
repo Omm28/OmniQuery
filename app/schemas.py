@@ -18,9 +18,18 @@ class QueryResponse(BaseModel):
         description="Indicates whether the answer came from the LLM directly or from a web search.",
     )
     conversation_id: str = Field(..., description="The ID of the conversation.")
+    searches: list[str] = Field(
+        default_factory=list,
+        description="Search queries that left the machine, exactly as sent (personal details already masked).",
+    )
+    masked: int = Field(0, description="Number of personal details replaced with placeholders before the model saw them.")
+    seconds: float | None = Field(None, description="Time the agent took to answer, in seconds.")
+    model_query: str | None = Field(None, description="The question as the model read it, when personal details were masked.")
+    sources: list[dict] = Field(default_factory=list, description="Web results the model read: title and url.")
 
 class HealthResponse(BaseModel):
     status: str = "ok"
+    model: str = ""
 
 class Conversation(BaseModel):
     conversation_id: str
@@ -32,3 +41,8 @@ class Message(BaseModel):
     answer: str
     source: str
     timestamp: str
+    searches: list[str] = []
+    masked: int = 0
+    seconds: float | None = None
+    model_query: str | None = None
+    sources: list[dict] = []

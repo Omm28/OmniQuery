@@ -25,3 +25,28 @@ Thumbs.db
 
 # Logs
 *.log
+# Eval scratch output (results/*.json are kept)
+eval/.cache/
+eval_*.log
+
+# Local Claude Code settings and preview config
+.claude/settings.local.json
+.claude/launch.json
+
+# Copies of the design skills installed for other AI tools
+.agent/
+.agents/
+.cursor/
+.gemini/
+
+# Impeccable runtime state (design decisions and DESIGN sidecar are kept)
+.impeccable/hook.cache.json
+.impeccable/update.log
+.impeccable/questions/
+
+# Personal notes
+Notes/
+
+# AI tool configuration and design-process state (DESIGN.md is the record)
+.claude/
+.impeccable/

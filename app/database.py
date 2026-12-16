@@ -3,6 +3,7 @@ Database layer — powered by SQLModel (SQLAlchemy 2 + Pydantic).
 All public functions return plain dict objects so callers need zero changes.
 """
 
+import json
 import os
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -15,7 +16,7 @@ from app.models import ConversationMessage, User
 from app.logger import logger
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(BASE_DIR, "omniquery.db")
+DB_PATH = os.getenv("OMNIQUERY_DB_PATH", os.path.join(BASE_DIR, "omniquery.db"))
 
 _engine = create_engine(
     f"sqlite:///{DB_PATH}",
@@ -31,12 +32,26 @@ def _get_session() -> Generator[Session, None, None]:
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
+# Columns added after the first release. create_all() never alters an existing
+# table, so older databases get them here.
+_ADDED_COLUMNS = {
+    "searches": "TEXT",
+    "masked": "INTEGER NOT NULL DEFAULT 0",
+    "seconds": "REAL",
+    "model_query": "TEXT",
+    "sources": "TEXT",
+}
+
+
 def create_table() -> None:
     SQLModel.metadata.create_all(_engine)
+    with _engine.begin() as conn:
+        existing = {row[1] for row in conn.execute(text("PRAGMA table_info(conversations)"))}
+        for name, ddl in _ADDED_COLUMNS.items():
+            if name not in existing:
+                conn.execute(text(f"ALTER TABLE conversations ADD COLUMN {name} {ddl}"))
+                logger.info("SQLModel | added column conversations.%s", name)
     logger.info("SQLModel | tables verified / created")
-
-def create_users_table() -> None:
-    pass
 
 def upsert_user(*, github_id: int, login: str, email: str | None, name: str, avatar_url: str) -> dict:
     with _get_session() as session:
@@ -75,11 +90,17 @@ def _user_dict(user: User) -> dict:
         "created_at": user.created_at, "last_login": user.last_login,
     }
 
-def save_conversation(conversation_id: str, query: str, answer: str, source: str, user_id: int | None = None) -> None:
+def save_conversation(
+    conversation_id: str, query: str, answer: str, source: str, user_id: int | None = None,
+    *, searches: list[str] | None = None, masked: int = 0, seconds: float | None = None,
+    model_query: str | None = None, sources: list[dict] | None = None,
+) -> None:
     with _get_session() as session:
         msg = ConversationMessage(
             conversation_id=conversation_id, query=query, answer=answer,
             source=source, user_id=user_id, timestamp=_now(),
+            searches=json.dumps(searches or []), masked=masked, seconds=seconds,
+            model_query=model_query, sources=json.dumps(sources or []),
         )
         session.add(msg)
         session.commit()
@@ -89,7 +110,7 @@ def get_conversations(limit: int = 10, user_id: int | None = None) -> list[dict]
         SELECT
             c.conversation_id,
             MIN(c.timestamp)  AS first_time,
-            (SELECT query FROM conversations WHERE conversation_id = c.conversation_id {user_sub} ORDER BY timestamp ASC LIMIT 1) AS first_query,
+            (SELECT query FROM conversations WHERE conversation_id = c.conversation_id {user_sub} ORDER BY timestamp ASC, id ASC LIMIT 1) AS first_query,
             MAX(c.timestamp) AS last_updated
         FROM conversations c
         {user_main}
@@ -111,9 +132,19 @@ def get_messages_by_conversation(conversation_id: str, user_id: int | None = Non
         stmt = select(ConversationMessage).where(ConversationMessage.conversation_id == conversation_id)
         if user_id is not None:
             stmt = stmt.where(ConversationMessage.user_id == user_id)
-        stmt = stmt.order_by(ConversationMessage.timestamp)
+        # Timestamps only have 1-second resolution; the row id breaks ties.
+        stmt = stmt.order_by(ConversationMessage.timestamp, ConversationMessage.id)
         messages = session.exec(stmt).all()
-    return [{"query": m.query, "answer": m.answer, "source": m.source, "timestamp": m.timestamp} for m in messages]
+    return [
+        {
+            "query": m.query, "answer": m.answer, "source": m.source, "timestamp": m.timestamp,
+            "searches": json.loads(m.searches) if m.searches else [],
+            "masked": m.masked or 0, "seconds": m.seconds,
+            "model_query": m.model_query,
+            "sources": json.loads(m.sources) if m.sources else [],
+        }
+        for m in messages
+    ]
 
 def delete_conversation(conversation_id: str, user_id: int | None = None) -> bool:
     with _get_session() as session:

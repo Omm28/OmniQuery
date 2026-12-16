@@ -29,4 +29,10 @@ class ConversationMessage(SQLModel, table=True):
     source: str = Field(nullable=False)
     user_id: Optional[int] = Field(default=None, foreign_key="users.id")
     timestamp: Optional[str] = Field(default=None)
+    # JSON list of the search queries that left the machine for this answer.
+    searches: Optional[str] = Field(default=None)
+    masked: int = Field(default=0)
+    seconds: Optional[float] = Field(default=None)
+    model_query: Optional[str] = Field(default=None)  # the question as the model read it, if anything was masked
+    sources: Optional[str] = Field(default=None)      # JSON list of {title, url}
     user: Optional[User] = Relationship(back_populates="messages")

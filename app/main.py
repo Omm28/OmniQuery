@@ -2,24 +2,28 @@
 import os
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Depends, Request
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException, Depends, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, RedirectResponse
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.schemas import QueryRequest, QueryResponse, HealthResponse, Conversation, Message
-from app.graph import agent_graph
+from app.graph import run_agent_traced
 from app.logger import logger
-from app.middleware.profanity_filter import ProfanityFilterMiddleware
-from app.database import create_table, create_users_table, save_conversation, get_conversations, get_messages_by_conversation
+from app.config import OLLAMA_MODEL
+from app.middleware.profanity_filter import contains_profanity, MODERATION_REPLY
+from app.database import create_table, save_conversation, get_conversations, get_messages_by_conversation
 from app.auth.routes import router as auth_router
 from app.auth.dependencies import get_current_user
 from app.auth.jwt import decode_access_token
 from app.auth.config import SESSION_SECRET_KEY
 from app.anonymizer import anonymize, deanonymize
-from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
+from langchain_core.messages import HumanMessage, AIMessage
 from typing import List
+import time
 import uuid
 
 _BASE_DIR    = Path(__file__).resolve().parent.parent
@@ -27,7 +31,14 @@ _FRONTEND    = _BASE_DIR / "frontend"
 _STATIC_DIR  = _FRONTEND / "static"
 _INDEX_HTML  = _FRONTEND / "index.html"
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    create_table()
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Web Search Agent",
     description=(
         "A LangGraph-powered agent that decides whether to answer a query "
@@ -47,18 +58,11 @@ app.add_middleware(
 
 app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET_KEY)
 
-app.add_middleware(ProfanityFilterMiddleware)
-
 app.include_router(auth_router)
 
 if _STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
     logger.info("Static files mounted from %s", _STATIC_DIR)
-
-@app.on_event("startup")
-def startup_event():
-    create_table()
-    create_users_table()  
 
 _LOGIN_HTML = _FRONTEND / "login.html"
 
@@ -96,11 +100,11 @@ async def login_page(request: Request):
 
 @app.get("/health", response_model=HealthResponse, tags=["Health"])
 async def health():
-    return HealthResponse(status="ok")
+    return HealthResponse(status="ok", model=OLLAMA_MODEL)
 
 @app.get("/history", response_model=List[Conversation], tags=["History"])
-async def history(
-    limit: int = 10,
+def history(
+    limit: int = Query(10, ge=1, le=100),
     current_user: dict = Depends(get_current_user),
 ):
     try:
@@ -111,7 +115,7 @@ async def history(
         raise HTTPException(status_code=500, detail="Failed to fetch history")
 
 @app.get("/history/{conversation_id}", response_model=List[Message], tags=["History"])
-async def get_conversation(
+def get_conversation(
     conversation_id: str,
     current_user: dict = Depends(get_current_user),
 ):
@@ -127,7 +131,7 @@ async def get_conversation(
         raise HTTPException(status_code=500, detail="Failed to fetch conversation")
 
 @app.delete("/history/{conversation_id}", tags=["History"])
-async def delete_conversation_route(
+def delete_conversation_route(
     conversation_id: str,
     current_user: dict = Depends(get_current_user),
 ):
@@ -143,22 +147,24 @@ async def delete_conversation_route(
         logger.error("Failed to delete conversation: %s", exc)
         raise HTTPException(status_code=500, detail="Failed to delete conversation")
 
+# Sync (not async) on purpose: the agent, Presidio and SQLite calls all block,
+# so FastAPI runs this route in its threadpool instead of on the event loop.
 @app.post("/ask", response_model=QueryResponse, tags=["Agent"])
-async def ask(
+def ask(
     request: QueryRequest,
     current_user: dict = Depends(get_current_user),
 ) -> QueryResponse:
     original_query = request.query
-    logger.info("POST /ask | query=%r", original_query)
+    logger.info("POST /ask | query_len=%d", len(original_query))
     conversation_id = request.conversation_id or str(uuid.uuid4())
 
-    # ── Anonymize PII before the query reaches the LLM ───────────────────────
-    anonymized_query, pii_mapping = anonymize(original_query)
-    if pii_mapping:
-        logger.info(
-            "POST /ask | PII anonymized | %d entities replaced",
-            len(pii_mapping),
-        )
+    if contains_profanity(original_query):
+        logger.info("POST /ask | blocked by profanity filter")
+        return QueryResponse(answer=MODERATION_REPLY, source="moderation", conversation_id=conversation_id)
+
+    # One mapping for the whole context, so the same value gets the same
+    # placeholder in every turn and the LLM never sees raw PII.
+    pii_mapping: dict[str, str] = {}
 
     # ── Context History (cap to 5 previous exchanges) ────────────────────────
     history_messages = []
@@ -167,39 +173,44 @@ async def ask(
             prior_messages = get_messages_by_conversation(
                 request.conversation_id, user_id=current_user["id"]
             )
-            
             for msg in prior_messages[-5:]:
-                history_messages.append(HumanMessage(content=msg["query"]))
-                history_messages.append(AIMessage(content=msg["answer"]))
-            
+                prior_query, _ = anonymize(msg["query"], pii_mapping)
+                prior_answer, _ = anonymize(msg["answer"], pii_mapping)
+                history_messages.append(HumanMessage(content=prior_query))
+                history_messages.append(AIMessage(content=prior_answer))
             logger.info("POST /ask | loaded %d prior exchanges", len(history_messages) // 2)
         except Exception as e:
             logger.error("Failed to load conversation history: %s", e)
 
+    # ── Anonymize PII before the query reaches the LLM ───────────────────────
+    anonymized_query, _ = anonymize(original_query, pii_mapping)
+    # Details masked in *this* question (the mapping also covers history).
+    masked_here = sum(1 for placeholder in pii_mapping if placeholder in anonymized_query)
+    model_query = anonymized_query if masked_here else None
+    if pii_mapping:
+        logger.info("POST /ask | PII anonymized | %d entities replaced", len(pii_mapping))
+
     all_messages = history_messages + [HumanMessage(content=anonymized_query)]
 
+    started = time.perf_counter()
     try:
-        final_state: dict = agent_graph.invoke(
-            {"messages": all_messages}
-        )
+        result = run_agent_traced(all_messages)
+        answer, source, searches = result[:3]
+        sources = list(result[3]) if len(result) > 3 else []
     except Exception as exc:
         logger.error("Graph execution failed: %s", exc, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Agent error: {exc}") from exc
+        raise HTTPException(status_code=500, detail="The agent failed to answer. Please try again.") from exc
 
-    messages = final_state.get("messages", [])
-    answer = messages[-1].content if messages else "I could not generate an answer."
+    seconds = round(time.perf_counter() - started, 1)
 
     # ── Restore any PII placeholders in the agent's response ─────────────────
     answer = deanonymize(answer, pii_mapping)
 
-    
-    used_search = any(isinstance(m, ToolMessage) for m in messages)
-    source = "web_search" if used_search else "llm"
-
-    
     try:
         save_conversation(
-            conversation_id, original_query, answer, source, user_id=current_user["id"]
+            conversation_id, original_query, answer, source, user_id=current_user["id"],
+            searches=searches, masked=masked_here, seconds=seconds,
+            model_query=model_query, sources=sources,
         )
     except Exception as db_error:
         logger.error("DB save failed: %s", db_error)
@@ -208,5 +219,10 @@ async def ask(
     return QueryResponse(
         answer=answer,
         source=source,
-        conversation_id=conversation_id
+        conversation_id=conversation_id,
+        searches=searches,
+        masked=masked_here,
+        seconds=seconds,
+        model_query=model_query,
+        sources=sources,
     )

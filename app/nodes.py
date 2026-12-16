@@ -6,7 +6,7 @@ from langchain_core.messages import SystemMessage, AIMessage, HumanMessage, Tool
 from app.llm_langchain import chat_llm
 from app.tools.search import web_search
 from app.logger import logger
-from datetime import date
+from datetime import date, timedelta
 
 AGENT_SYSTEM_PROMPT = """\
 You are an AI research assistant with access to external tools.
@@ -148,6 +148,19 @@ DIRECT_ANSWER_PROMPT = """\
 You are a helpful AI assistant. Answer the user's question directly and concisely
 using your own knowledge. Do not mention search tools, web searches, or any inability
 to access the internet. Just answer naturally.
+
+Today is {today_date}.
+"""
+
+# Searches allowed per question. After this the model must answer from the
+# results it has; otherwise a model that keeps searching hits LangGraph's
+# recursion limit and the user gets an error instead of an answer.
+MAX_SEARCHES = 3
+
+SEARCH_LIMIT_PROMPT = """\
+You have reached the search limit for this question. Do not search again.
+Answer now using the search results above. If they do not contain the answer,
+say so plainly.
 """
 
 ROUTER_PROMPT = """\
@@ -166,11 +179,38 @@ USER QUERY: "current price of bitcoin" -> YES
 USER QUERY: "Summarize the top news from today." -> YES
 """
 
+def parse_router_decision(reply: str) -> bool:
+    """True if the router's reply starts with YES (ignoring quotes/punctuation).
+
+    Only the first word counts: a reply like "NO. ... YES" is a NO.
+    """
+    words = reply.strip().split()
+    return bool(words) and words[0].strip("\"'.,:;!*").upper() == "YES"
+
+
+def needs_search(query: str) -> bool:
+    """Ask the LLM whether *query* needs real-time information (web search)."""
+    router_msgs = [HumanMessage(content=ROUTER_PROMPT.format(query=query))]
+    decision = chat_llm.invoke(router_msgs).content
+    logger.info("agent_node | router=%r | query=%r", decision.strip()[:40], query)
+    return parse_router_decision(decision)
+
+
+def _searches_this_turn(messages: list) -> int:
+    """Number of tool results since the last human message."""
+    count = 0
+    for m in reversed(messages):
+        if isinstance(m, HumanMessage):
+            break
+        if isinstance(m, ToolMessage):
+            count += 1
+    return count
+
+
 def agent_node(state: dict) -> dict:
     messages = list(state["messages"])
 
     today = date.today()
-    from datetime import timedelta
     yesterday = today - timedelta(days=1)
     formatted_prompt = AGENT_SYSTEM_PROMPT.format(
         today_date=today.strftime("%B %d, %Y"),
@@ -203,22 +243,24 @@ def agent_node(state: dict) -> dict:
     has_tool_message = isinstance(messages[-1], ToolMessage)
 
     if has_tool_message:
-        llm = _llm_with_tools
+        if _searches_this_turn(messages) >= MAX_SEARCHES:
+            logger.info("agent_node | search limit (%d) reached, answering without tools", MAX_SEARCHES)
+            messages = messages + [SystemMessage(content=SEARCH_LIMIT_PROMPT)]
+            llm = chat_llm
+        else:
+            llm = _llm_with_tools
     else:
-        router_msgs = [
-            HumanMessage(content=ROUTER_PROMPT.format(query=last_human_text))
-        ]
-        router_decision = chat_llm.invoke(router_msgs).content.strip().upper()
-        logger.info("agent_node | router=%s | query=%r", router_decision, last_human_text)
-
-        if "YES" in router_decision:
+        if needs_search(last_human_text):
             llm = _llm_with_tools
         else:
             # Swap in the lean, tool-free system prompt so the model
-            # doesn't narrate search workflows for simple questions.
-            messages = [
-                SystemMessage(content=DIRECT_ANSWER_PROMPT)
-            ] + [m for m in messages if not isinstance(m, SystemMessage)]
+            # doesn't narrate search workflows for simple questions. Only the
+            # main prompt (index 0) is replaced: a topic-shift instruction
+            # inserted above must survive.
+            direct = SystemMessage(content=DIRECT_ANSWER_PROMPT.format(
+                today_date=today.strftime("%A, %B %d, %Y"),
+            ))
+            messages = [direct] + messages[1:]
             llm = chat_llm
     # ─────────────────────────────────────────────────────────────────────────
 

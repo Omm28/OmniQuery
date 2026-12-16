@@ -30,3 +30,7 @@ JWT_ALGORITHM:      str = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRE_MINUTES: int = int(os.getenv("JWT_EXPIRE_MINUTES", "60"))
 
 SESSION_SECRET_KEY: str = os.getenv("SESSION_SECRET_KEY", JWT_SECRET_KEY)
+
+# Send the auth cookie over HTTPS only. Must be true in any deployment served
+# over HTTPS; false is only for http://localhost development.
+COOKIE_SECURE: bool = os.getenv("COOKIE_SECURE", "false").strip().lower() in ("1", "true", "yes")
