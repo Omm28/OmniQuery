@@ -1,3 +1,5 @@
+from datetime import date
+
 import httpx
 from langchain_core.tools import tool
 
@@ -7,6 +9,11 @@ from app.config import (
     SEARCH_RECENCY_DAYS,
 )
 from app.logger import logger
+import os
+
+# Search strategy (see _build_payload). "recency" won the eval in eval/README.md;
+# "legacy" is the original behaviour, kept for comparison.
+SEARCH_MODE: str = os.getenv("SEARCH_MODE", "recency")
 
 _RECENCY_KEYWORDS = frozenset({
     "today", "yesterday", "tonight", "last night", "this morning",
@@ -20,8 +27,42 @@ def _is_time_sensitive(query: str) -> bool:
     lowered = query.lower()
     return any(kw in lowered for kw in _RECENCY_KEYWORDS)
 
-def _search_tavily(query: str) -> str:
-    url = "https://api.tavily.com/search"
+# Phrases that mean "something that happened in the last few days".
+_WEEK_PHRASES = (
+    "today", "tonight", "yesterday", "last night", "this morning", "this week",
+    "last week", "this weekend", "last weekend", "monday night", "sunday night",
+    "thursday night",
+)
+# Phrases that mean "the most recent state of things" (results, tables, form).
+_MONTH_PHRASES = (
+    "latest", "most recent", "right now", "currently", "current", "this season",
+    "so far", "standings", "table", "top scorer", "live", "last race",
+    "last game", "last match", "last fixture",
+)
+# Future events: fixture/calendar pages are not "news", so never filter these.
+_UPCOMING_PHRASES = (
+    "next", "upcoming", "schedule", "fixture list", "fixtures", "when is",
+    "when does", "kick-off", "kickoff", "tip-off",
+)
+
+
+def recency_window(query: str, today: date | None = None) -> str | None:
+    """Tavily time_range for a query: 'week', 'month' or None (no filter)."""
+    today = today or date.today()
+    lowered = query.lower()
+    # Note: explicit dates are NOT a trigger. Models append today's date to
+    # almost every query ("IPL 2026 winner December 16, 2026"), which would
+    # hide the June articles that hold the answer.
+    if any(p in lowered for p in _UPCOMING_PHRASES):
+        return None
+    if any(p in lowered for p in _WEEK_PHRASES):
+        return "week"
+    if any(p in lowered for p in _MONTH_PHRASES):
+        return "month"
+    return None
+
+
+def _build_payload(query: str, mode: str) -> dict:
     time_sensitive = _is_time_sensitive(query)
     payload = {
         "api_key": TAVILY_API_KEY,
@@ -30,13 +71,33 @@ def _search_tavily(query: str) -> str:
         "max_results": SEARCH_MAX_RESULTS,
         "include_answer": True,
     }
-    if time_sensitive:
-        payload["days"] = SEARCH_RECENCY_DAYS
+    if mode == "legacy":
+        # Note: Tavily only honours `days` together with topic="news", so this
+        # recency filter is silently ignored by the API.
+        if time_sensitive:
+            payload["days"] = SEARCH_RECENCY_DAYS
+    elif mode == "no_summary":
+        # Tavily's generated answer is often confidently wrong on recent
+        # events, and small models copy it verbatim. Give them sources only.
+        payload["include_answer"] = False
+    elif mode == "recency":
+        payload["include_answer"] = False
+        window = recency_window(query)
+        if window:
+            payload["topic"] = "news"
+            payload["time_range"] = window
+    else:
+        raise ValueError(f"Unknown SEARCH_MODE {mode!r}")
+    return payload
+
+
+def _search_tavily(query: str) -> str:
+    url = "https://api.tavily.com/search"
+    payload = _build_payload(query, SEARCH_MODE)
 
     logger.info(
-        "Tavily search | query=%r | max_results=%d | time_sensitive=%s | days=%s",
-        query, SEARCH_MAX_RESULTS, time_sensitive,
-        SEARCH_RECENCY_DAYS if time_sensitive else "N/A",
+        "Tavily search | mode=%s | query=%r | depth=%s | topic=%s | time_range=%s",
+        SEARCH_MODE, query, payload["search_depth"], payload.get("topic", "general"), payload.get("time_range"),
     )
     response = httpx.post(url, json=payload, timeout=15)
     response.raise_for_status()
@@ -55,7 +116,15 @@ def _search_tavily(query: str) -> str:
         date_tag    = f" [{published}]" if published else ""
         parts.append(f"[{i}] {title}{date_tag}\n{snippet}\nSource: {url_}")
 
-    return "\n\n".join(parts) if parts else "No results found."
+    if not parts:
+        return "No results found."
+    if SEARCH_MODE != "legacy":
+        # Small models can't tell past fixtures from future ones without a
+        # reference point, so state today's date next to the evidence.
+        today = date.today()
+        parts.insert(0, f"Search run on {today:%A, %B} {today.day}, {today.year}. "
+                        "Results are not sorted by date; check each date against today.")
+    return "\n\n".join(parts)
 
 @tool
 def web_search(query: str) -> str:
@@ -65,8 +134,9 @@ def web_search(query: str) -> str:
     (news, prices, weather, sports scores, current events, or anything where
     being out-of-date would give a wrong answer).
 
-    For time-sensitive queries (sports results, news, live events), this tool
-    automatically restricts results to recent content only.
+    Questions about recent events ("today", "this week", "latest", standings)
+    are searched in recent news. Other queries search the whole web, so results
+    can be old: check each result's date. Results are not sorted by date.
 
     Args:
         query: The search query string.
