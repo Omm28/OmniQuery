@@ -225,4 +225,4 @@ FastAPI, LangGraph, LangChain and Ollama, Microsoft Presidio, Tavily, SQLModel o
 
 ## License
 
-No license yet. All rights reserved by the author until one is added.
+[MIT](LICENSE). The bundled fonts, Public Sans and B612 Mono, keep their own license, the [SIL Open Font License](https://openfontlicense.org/).
