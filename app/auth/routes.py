@@ -8,15 +8,16 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.auth.config import (
+    AUTH_COOKIE,
     COOKIE_SECURE,
     GITHUB_AUTHORIZE_URL,
     GITHUB_CLIENT_ID,
     GITHUB_CLIENT_SECRET,
     GITHUB_REDIRECT_URI,
     GITHUB_TOKEN_URL,
-    GITHUB_USER_EMAILS_URL,
     GITHUB_USERINFO_URL,
     JWT_EXPIRE_MINUTES,
+    LOCAL_MODE,
 )
 from app.auth.dependencies import get_current_user
 from app.auth.jwt import create_access_token
@@ -25,17 +26,17 @@ from app.logger import logger
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
-AUTH_COOKIE = "oq_token"
-
 @router.get("/login", summary="Redirect to GitHub OAuth login")
 async def login(request: Request) -> RedirectResponse:
+    if LOCAL_MODE:
+        return RedirectResponse(url="/", status_code=302)
     state = secrets.token_urlsafe(32)
     request.session["oauth_state"] = state
 
     params = {
         "client_id": GITHUB_CLIENT_ID,
         "redirect_uri": GITHUB_REDIRECT_URI,
-        "scope": "read:user user:email",
+        # No scope: the public profile is all that sign-in needs.
         "state": state,
     }
     authorization_url = f"{GITHUB_AUTHORIZE_URL}?{urlencode(params)}"
@@ -88,7 +89,7 @@ async def callback(
         github_access_token: str | None = token_data.get("access_token")
 
         if not github_access_token:
-            logger.error("auth/callback | no access_token in response: %s", token_data)
+            logger.error("auth/callback | no access_token in response: %s", token_data.get("error"))
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="GitHub did not return an access token.",
@@ -107,31 +108,14 @@ async def callback(
             )
         profile = profile_response.json()
 
-        email: str | None = profile.get("email")
-        if not email:
-            emails_response = await client.get(
-                GITHUB_USER_EMAILS_URL, headers=auth_headers
-            )
-            if emails_response.status_code == 200:
-                emails = emails_response.json()
-                primary = next(
-                    (e for e in emails if e.get("primary") and e.get("verified")),
-                    None,
-                )
-                email = primary["email"] if primary else None
-
     user = upsert_user(
         github_id=profile["id"],
         login=profile.get("login", ""),
-        email=email,
+        email=None,  # never asked for
         name=profile.get("name") or profile.get("login", ""),
         avatar_url=profile.get("avatar_url", ""),
     )
-    logger.info(
-        "auth/callback | user upserted | github_id=%s login=%s",
-        profile["id"],
-        profile.get("login"),
-    )
+    logger.info("auth/callback | signed in | user=%s", user["id"])
 
     access_token = create_access_token(data={"sub": str(user["id"])})
 
@@ -161,6 +145,6 @@ async def me(current_user: dict = Depends(get_current_user)) -> JSONResponse:
         "id":         current_user["id"],
         "login":      current_user["login"],
         "name":       current_user["name"],
-        "email":      current_user["email"],
+        "local":      LOCAL_MODE,
         "avatar_url": current_user["avatar_url"],
     })

@@ -8,6 +8,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 import app.database as database
 import app.graph as graph
 import app.main as main
+from app.graph import AgentResult
 import app.nodes as nodes
 from app.auth.dependencies import get_current_user
 from app.database import create_table, upsert_user
@@ -44,20 +45,42 @@ def logged_in():
     main.app.dependency_overrides.clear()
 
 
-# ── Router parsing ─────────────────────────────────────────────────────────────
+# ── Search or not ──────────────────────────────────────────────────────────────
 
-@pytest.mark.parametrize("reply, expected", [
-    ("YES", True),
-    ("yes.", True),
-    ('"YES"', True),
-    ("**Yes**", True),
-    ("NO", False),
-    ("NO. This could be YES if it were recent.", False),
-    ("YESTERDAY", False),
-    ("", False),
+@pytest.fixture
+def sorter(monkeypatch):
+    """The model's part of the decision, with a fixed answer."""
+    llm = FakeLLM('{"kind": "fixed"}')
+    monkeypatch.setattr(nodes, "_router", llm)
+    return llm
+
+
+@pytest.mark.parametrize("question", ["weather in Pune", "latest AI news", f"IPL {nodes.date.today().year} winner"])
+def test_words_that_mean_now_search_without_asking_the_model(sorter, question):
+    assert nodes.needs_search(question) is True and sorter.calls == []
+
+
+@pytest.mark.parametrize("kind, expected", [("current", True), ("fixed", False), ("task", False)])
+def test_other_questions_are_sorted_by_the_model(sorter, kind, expected):
+    sorter.reply = f'{{"kind": "{kind}"}}'
+    assert nodes.needs_search("capital of France") is expected
+
+
+@pytest.mark.parametrize("questions, read", [
+    (["Who runs the UK?", "what about Germany?"], "Who runs the UK? what about Germany?"),
+    (["Who runs the UK?", "thanks, that helps"], "thanks, that helps"),
+    (["Who runs the UK?", "Explain how photosynthesis works in plants"], "Explain how photosynthesis works in plants"),
+    (["hi"], "hi"),
 ])
-def test_router_reads_only_the_first_word(reply, expected):
-    assert nodes.parse_router_decision(reply) is expected
+def test_follow_ups_are_read_with_the_question_before(questions, read):
+    assert nodes._in_context(questions) == read
+
+
+def test_not_knowing_allows_a_search_after_all(fake_llms, monkeypatch):
+    monkeypatch.setattr(nodes, "needs_search", lambda q: False)
+    fake_llms.plain.reply = "I don’t have information about Super Bowl LX."
+    fake_llms.with_tools.reply = "searching"
+    assert nodes.agent_node({"messages": [HumanMessage(content="Who won Super Bowl LX?")]})["messages"][0].content == "searching"
 
 
 # ── Agent node ─────────────────────────────────────────────────────────────────
@@ -106,14 +129,14 @@ def test_direct_answer_keeps_date_and_topic_shift_prompt(fake_llms, monkeypatch)
     assert nodes.CONTEXT_MANAGEMENT_PROMPT in system
 
 
-# ── run_agent ──────────────────────────────────────────────────────────────────
+# ── run_agent_traced ──────────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("content", ["", "   \n"])
 def test_empty_model_answer_gets_a_fallback(monkeypatch, content):
     fake_graph = SimpleNamespace(invoke=lambda state: {"messages": [HumanMessage(content="hi"), AIMessage(content=content)]})
     monkeypatch.setattr(graph, "agent_graph", fake_graph)
-    answer, source = graph.run_agent([HumanMessage(content="hi")])
-    assert answer == graph.EMPTY_ANSWER and source == "llm"
+    result = graph.run_agent_traced([HumanMessage(content="hi")])
+    assert result.answer == graph.EMPTY_ANSWER and result.source == "llm"
 
 
 # ── OAuth ──────────────────────────────────────────────────────────────────────
@@ -126,7 +149,7 @@ def test_cancelling_github_sign_in_returns_to_login():
 def test_github_authorize_url_is_encoded():
     location = client.get("/auth/login", follow_redirects=False).headers["location"]
     assert "redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fauth%2Fcallback" in location
-    assert "scope=read%3Auser+user%3Aemail" in location
+    assert "scope" not in location  # the public profile is enough
 
 
 # ── Moderation ─────────────────────────────────────────────────────────────────
@@ -142,7 +165,7 @@ def test_moderation_reply_has_a_conversation_id(logged_in):
 
 @pytest.mark.parametrize("query", ["Who wrote Moby Dick?", "Philip K. Dick novels", "rape case verdict news"])
 def test_ordinary_questions_are_not_blocked(logged_in, monkeypatch, query):
-    monkeypatch.setattr(main, "run_agent_traced", lambda messages: ("answer", "llm", []))
+    monkeypatch.setattr(main, "run_agent_traced", lambda messages, told: AgentResult("answer", "llm", []))
     assert client.post("/ask", json={"query": query}).json()["source"] == "llm"
 
 
@@ -166,11 +189,12 @@ def test_messages_in_the_same_second_keep_their_order(logged_in, monkeypatch):
 def test_traced_run_reports_only_this_turns_searches(monkeypatch):
     old = [HumanMessage(content="q1")] + _tool_round(0) + [AIMessage(content="a1"), HumanMessage(content="q2")]
     call = {"name": "web_search", "args": {"query": "arsenal next match <PERSON_1>"}, "id": "c9"}
-    new = [AIMessage(content="", tool_calls=[call]), ToolMessage(content="r", tool_call_id="c9"), AIMessage(content="a2")]
+    record = {"sent": "arsenal next match", "held": ["name"], "sources": []}
+    new = [AIMessage(content="", tool_calls=[call]), ToolMessage(content="r", tool_call_id="c9", artifact=record), AIMessage(content="a2")]
     monkeypatch.setattr(graph, "agent_graph", SimpleNamespace(invoke=lambda state: {"messages": old + new}))
 
     result = graph.run_agent_traced(old)
-    assert result.searches == ["arsenal next match <PERSON_1>"]
+    assert result.searches == ["arsenal next match"]  # what left, not what the model wrote
     assert result.source == "web_search"
 
 
@@ -181,17 +205,14 @@ def test_memory_turn_after_a_search_turn_is_not_web(monkeypatch):
     assert result.source == "llm" and result.searches == []
 
 
-def test_ask_reports_searches_and_masked_count(logged_in, monkeypatch):
-    monkeypatch.setattr(main, "run_agent_traced", lambda messages: ("ok", "web_search", ["q <PERSON_1>"]))
+def test_ask_and_history_report_what_left_and_what_stayed(logged_in, monkeypatch):
+    src = [{"title": "T", "url": "https://a.example"}]
+    monkeypatch.setattr(main, "run_agent_traced", lambda messages, told: AgentResult("ok", "web_search", ["q"], src, ["name"]))
     body = client.post("/ask", json={"query": "I'm John Smith, any news?"}).json()
-    assert body["searches"] == ["q <PERSON_1>"] and body["masked"] == 1
-
-
-def test_history_keeps_searches_mask_count_and_time(logged_in, monkeypatch):
-    monkeypatch.setattr(main, "run_agent_traced", lambda messages: ("ok", "web_search", ["q <PERSON_1>"]))
-    conv = client.post("/ask", json={"query": "I'm John Smith, any news?"}).json()["conversation_id"]
-    msg = client.get(f"/history/{conv}").json()[0]
-    assert msg["searches"] == ["q <PERSON_1>"] and msg["masked"] == 1 and msg["seconds"] is not None
+    msg = client.get(f"/history/{body['conversation_id']}").json()[0]
+    for reply in (body, msg):
+        assert reply["searches"] == ["q"] and reply["sources"] == src and reply["held"] == ["name"]
+        assert reply["seconds"] is not None
 
 
 def test_old_database_gets_new_columns(tmp_path, monkeypatch):
@@ -204,39 +225,26 @@ def test_old_database_gets_new_columns(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "_engine", create_engine(f"sqlite:///{path}"))
     database.create_table()
     cols = {r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(conversations)")}
-    assert {"searches", "masked", "seconds"} <= cols
+    assert {"searches", "masked", "seconds", "held"} <= cols
 
 
-def test_masked_count_is_for_this_question_only(logged_in, monkeypatch):
-    monkeypatch.setattr(main, "run_agent_traced", lambda messages: ("ok", "llm", []))
-    conv = client.post("/ask", json={"query": "I'm John Smith"}).json()["conversation_id"]
-    body = client.post("/ask", json={"query": "write a python function", "conversation_id": conv}).json()
-    assert body["masked"] == 0
+# ── Pages ──────────────────────────────────────────────────────────────────────
+
+def test_cookie_for_a_missing_user_shows_sign_in_instead_of_looping():
+    from app.auth.jwt import create_access_token
+    create_table()
+    stale = TestClient(main.app)
+    stale.cookies.set("oq_token", create_access_token({"sub": "999999"}))
+    assert stale.get("/", follow_redirects=False).headers["location"] == "/login"
+    assert stale.get("/login", follow_redirects=False).status_code == 200
 
 
-def test_traced_run_collects_source_links(monkeypatch):
-    call = {"name": "web_search", "args": {"query": "f1"}, "id": "c1"}
-    output = ("Search run on today.\n\n[1] Race report [2026-12-07]\nsnippet\nSource: https://a.example/r\n\n"
-              "[2] Standings\nmore\nSource: https://b.example/s\n\n[3] Dup\nx\nSource: https://a.example/r")
-    new = [AIMessage(content="", tool_calls=[call]), ToolMessage(content=output, tool_call_id="c1"), AIMessage(content="ok")]
-    q = [HumanMessage(content="q")]
-    monkeypatch.setattr(graph, "agent_graph", SimpleNamespace(invoke=lambda state: {"messages": q + new}))
-    assert graph.run_agent_traced(q).sources == [
-        {"title": "Race report", "url": "https://a.example/r"},
-        {"title": "Standings", "url": "https://b.example/s"},
-    ]
+def test_static_files_are_revalidated():
+    assert client.get("/static/app.js").headers["cache-control"] == "no-cache"
 
 
-def test_ask_returns_what_the_model_read_and_sources(logged_in, monkeypatch):
-    src = [{"title": "T", "url": "https://a.example"}]
-    monkeypatch.setattr(main, "run_agent_traced", lambda messages: ("ok", "web_search", ["q"], src))
-    body = client.post("/ask", json={"query": "I'm John Smith, any news?"}).json()
-    assert "<PERSON_1>" in body["model_query"] and "John Smith" not in body["model_query"]
-    assert body["sources"] == src
-    msg = client.get(f"/history/{body['conversation_id']}").json()[0]
-    assert msg["model_query"] == body["model_query"] and msg["sources"] == src
-
-
-def test_nothing_masked_means_no_model_query(logged_in, monkeypatch):
-    monkeypatch.setattr(main, "run_agent_traced", lambda messages: ("ok", "llm", []))
-    assert client.post("/ask", json={"query": "what is tcp"}).json()["model_query"] is None
+def test_history_context_is_the_newest_turns_in_order(logged_in):
+    for i in range(8):
+        database.save_conversation("long", f"q{i}", f"a{i}", "llm", logged_in["id"])
+    newest = database.get_messages_by_conversation("long", logged_in["id"], last=5)
+    assert [m["query"] for m in newest] == ["q3", "q4", "q5", "q6", "q7"]
