@@ -13,7 +13,7 @@ Primary: recruiters and hiring managers looking at OmniQuery as a portfolio proj
 A research assistant that answers questions with a local language model and decides per question whether to answer from the model's own knowledge or run a live web search. Success: a visitor understands within seconds what it does and why it is built the way it is, and a real question gets a sourced answer.
 
 ## Positioning
-Private by design. The model runs locally through Ollama, and personal details in a question (names, emails, phone numbers) are replaced with placeholders by Microsoft Presidio before the model sees them, then restored in the answer. Only the search query leaves the machine.
+Private by design. The model runs locally through Ollama and reads the question as typed. Every search query it writes is inspected at the border (`app/border.py`) before it leaves: names, contact details, ID numbers, keys and street addresses are taken out. Only the cleaned query leaves the machine. The dossier (`app/dossier.py`) then shows what those queries still give away.
 
 ## Operating Context
 Desktop browser, usually a laptop. Single-user sessions; conversations persist per GitHub account. Answers take roughly 5 to 30 seconds on the author's RTX 2060 laptop, longer when a search runs.

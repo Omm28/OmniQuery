@@ -66,9 +66,9 @@ def build() -> str:
 
     captions = [
         (0.2, 2.4, "You ask a question on your own machine."),
-        (2.4, 4.2, "Presidio masks personal details before the model reads anything."),
-        (4.2, 5.4, "The local model decides it needs current information."),
-        (5.4, 7.0, "Only the search query leaves the laptop, and it gets stamped."),
+        (2.4, 3.9, "The model runs here, so it can read all of it. It writes a search."),
+        (3.9, 5.4, "At the border, private details are taken out of that search."),
+        (5.4, 7.0, "Only the cleaned query leaves the laptop, and it gets stamped."),
         (7.0, 8.2, "Tavily sends back sources. The model reads them locally."),
         (8.2, END, "The answer arrives with a record of exactly what left."),
     ]
@@ -78,7 +78,7 @@ def build() -> str:
         for a, b, text in captions
     )
 
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-label="Animation: a question is masked on the laptop, the local model searches the web with a masked query that gets an exit stamp, and the answer comes back with a record of what left.">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-label="Animation: the local model reads a question and writes a search, the border removes the street address, the cleaned query leaves with an exit stamp, and the answer comes back with a record of what left.">
 <style>{style}</style>
 <defs>
   <clipPath id="typing"><rect x="36" y="62" height="44" width="0">{anim("width", [(0.3, 0), (2.0, 580)])}</rect></clipPath>
@@ -93,25 +93,30 @@ def build() -> str:
   <text class="m" x="680" y="40" font-size="12" letter-spacing="1.5" fill="{GOLD}">THE WEB</text>
   <line x1="651" y1="12" x2="651" y2="404" stroke="{RED}" stroke-width="1.5" stroke-dasharray="5 5" opacity="0.6"/>
 
-  <!-- 1. the question, typed, then masked -->
+  <!-- 1. the question, typed -->
   <rect x="32" y="60" width="590" height="48" rx="2" fill="{TINT}"/>
   <g clip-path="url(#typing)">
-    <text class="s" x="48" y="90" font-size="17" fill="{INK}" opacity="1">{fade(0, 3.2, 0.25)}
-      I&#8217;m <tspan font-weight="600">Priya Shah{anim("fill", [(2.4, INK), (2.6, RED)])}</tspan>. Who won the most recent F1 race?</text>
-  </g>
-  <text class="s" x="48" y="90" font-size="17" fill="{INK}" opacity="0">{fade(3.2)}I&#8217;m <tspan class="m" font-size="15" font-weight="700" fill="{RED}">&lt;PERSON_1&gt;</tspan>. Who won the most recent F1 race?</text>
-  <g opacity="0">{fade(2.5)}
-    <text class="m" x="440" y="130" font-size="12" fill="{RED}">PRESIDIO · MASKED 1</text>
+    <text class="s" x="48" y="90" font-size="16" fill="{INK}">I live at 42 MG Road, Bangalore. Any music festivals nearby?</text>
   </g>
 
   <!-- 2. the local model -->
-  <line x1="150" y1="108" x2="150" y2="150" stroke="{TEAL}" stroke-width="2" opacity="0">{fade(4.0)}</line>
+  <line x1="150" y1="108" x2="150" y2="150" stroke="{TEAL}" stroke-width="2" opacity="0">{fade(2.2)}</line>
   <rect x="32" y="150" width="236" height="64" rx="2" fill="#ffffff" stroke="{TEAL}" stroke-width="1.5">
-    {anim("stroke-width", [(4.2, 1.5), (4.45, 3.5), (4.7, 1.5), (4.95, 3.5), (5.2, 1.5)])}
+    {anim("stroke-width", [(2.3, 1.5), (2.5, 3.5), (2.7, 1.5), (2.9, 3.5), (3.1, 1.5)])}
   </rect>
   <text class="s" x="48" y="177" font-size="16" font-weight="700" fill="{INK}">Local model</text>
   <text class="m" x="48" y="199" font-size="12" fill="{INK_2}">llama3.1:8b via Ollama</text>
-  <text class="s" x="286" y="170" font-size="14" fill="{INK_2}" opacity="0">{fade(4.6)}Needs the web? <tspan font-weight="700" fill="{TEAL}">yes</tspan></text>
+
+  <!-- the search it wrote, cleaned at the border -->
+  <g opacity="0">{fade(3.0, 5.2, 0.2)}
+    <text class="s" x="286" y="164" font-size="13" fill="{INK_2}">Search it wrote</text>
+    <rect x="286" y="172" width="336" height="30" rx="2" fill="#ffffff" stroke="{RULE}" stroke-width="1.5"/>
+    <text class="m" x="296" y="192" font-size="12" fill="{INK}">music festivals near <tspan>42 MG Road{anim("fill", [(4.0, INK), (4.2, RED)])}</tspan> Bangalore</text>
+    <line x1="458" y1="188" x2="540" y2="188" stroke="{RED}" stroke-width="2" opacity="0">{fade(4.2, 5.2, 0.15)}</line>
+  </g>
+  <g opacity="0">{fade(4.3)}
+    <text class="m" x="286" y="226" font-size="12" fill="{RED}">KEPT HERE: ADDRESS</text>
+  </g>
 
   <!-- 3. the query crosses the border -->
   <g transform="translate(512 286) rotate(-5)">
@@ -120,9 +125,9 @@ def build() -> str:
         <rect x="-108" y="-46" width="216" height="92" rx="6" fill="{PAPER}" stroke="{RED}" stroke-width="2.5"/>
         <rect x="-102" y="-40" width="204" height="80" rx="4" fill="none" stroke="{RED}" stroke-width="1"/>
         <text class="m" x="-92" y="-16" font-size="18" font-weight="700" letter-spacing="2" fill="{RED}">EXIT</text>
-        <text class="m" x="92" y="-16" font-size="11" text-anchor="end" fill="{RED}">16 DEC 19:16</text>
+        <text class="m" x="92" y="-16" font-size="11" text-anchor="end" fill="{RED}">24 DEC 05:07</text>
         <line x1="-92" y1="-6" x2="92" y2="-6" stroke="{RED}" stroke-dasharray="3 3"/>
-        <text class="m" x="-92" y="12" font-size="12" fill="{RED}">F1 recent race winner</text>
+        <text class="m" x="-92" y="11" font-size="9.5" fill="{RED}">music festivals near Bangalore</text>
         <line x1="-92" y1="21" x2="92" y2="21" stroke="{RED}" stroke-dasharray="3 3"/>
         <text class="m" x="-92" y="34" font-size="10" letter-spacing="0.5" fill="{RED}">SENT TO TAVILY</text>
       </g>
@@ -133,8 +138,8 @@ def build() -> str:
   <rect x="680" y="150" width="248" height="128" rx="2" fill="{NAVY_2}"/>
   <text class="s" x="696" y="176" font-size="16" font-weight="700" fill="#ffffff">Tavily search</text>
   <g opacity="0">{fade(6.7, 7.4, 0.2)}
-    <rect x="696" y="190" width="190" height="30" rx="2" fill="#ffffff"/>
-    <text class="m" x="708" y="210" font-size="12.5" fill="{RED}">F1 recent race winner</text>
+    <rect x="690" y="182" width="234" height="30" rx="2" fill="#ffffff"/>
+    <text class="m" x="700" y="202" font-size="11" fill="{RED}">music festivals near Bangalore</text>
   </g>
   <g opacity="0">{fade(6.9)}
     <rect x="696" y="230" width="196" height="6" rx="1" fill="{COVER_TEXT}" opacity="0.55"/>
@@ -144,9 +149,9 @@ def build() -> str:
 
   <!-- the query travelling across, drawn over the web panel -->
   <g opacity="0">{fade(5.3, 6.9, 0.2)}
-    <g>{move([(5.3, 286, 182), (6.4, 690, 182)])}
-      <rect width="190" height="30" rx="2" fill="#ffffff" stroke="{RED}" stroke-width="1.5"/>
-      <text class="m" x="12" y="20" font-size="12.5" fill="{RED}">F1 recent race winner</text>
+    <g>{move([(5.3, 370, 182), (6.4, 690, 182)])}
+      <rect width="234" height="30" rx="2" fill="#ffffff" stroke="{RED}" stroke-width="1.5"/>
+      <text class="m" x="10" y="20" font-size="11" fill="{RED}">music festivals near Bangalore</text>
     </g>
   </g>
   <!-- 4. sources come back -->
@@ -159,14 +164,14 @@ def build() -> str:
 
   <!-- 5. the answer and its record -->
   <g opacity="0">{fade(8.2)}
-    <text class="s" x="32" y="286" font-size="17" fill="{INK}">Max Verstappen won the</text>
-    <text class="s" x="32" y="310" font-size="17" fill="{INK}">Abu Dhabi Grand Prix.</text>
+    <text class="s" x="32" y="286" font-size="17" fill="{INK}">Two of them: Bengaluru Jatre</text>
+    <text class="s" x="32" y="310" font-size="17" fill="{INK}">and Echoes of Earth.</text>
     <rect x="32" y="328" width="214" height="3" fill="{TEAL}"/>
-    <text class="m" x="256" y="333" font-size="12" fill="{INK_2}">27.0 s</text>
+    <text class="m" x="256" y="333" font-size="12" fill="{INK_2}">24.0 s</text>
   </g>
   <rect x="32" y="352" width="400" height="34" rx="2" fill="{MRZ}" opacity="0">{fade(8.6)}</rect>
   <clipPath id="mrz"><rect x="32" y="352" height="34" width="0">{anim("width", [(8.8, 0), (10.0, 400)])}</rect></clipPath>
-  <text class="m" x="44" y="374" font-size="14" letter-spacing="1.5" fill="{INK}" clip-path="url(#mrz)" opacity="0">{fade(8.8)}WEB&lt;&lt;1&lt;SEARCH&lt;&lt;16DEC2026&lt;&lt;MASKED&lt;1&lt;&lt;</text>
+  <text class="m" x="44" y="374" font-size="14" letter-spacing="1.5" fill="{INK}" clip-path="url(#mrz)" opacity="0">{fade(8.8)}WEB&lt;&lt;1&lt;SEARCH&lt;&lt;24DEC2026&lt;&lt;KEPT&lt;1&lt;&lt;</text>
 
   {caption_svg}
 </g>

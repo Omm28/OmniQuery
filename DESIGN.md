@@ -173,13 +173,13 @@ components:
 
 OmniQuery is drawn as an identity document. The navy cover holds the chrome (wordmark, conversation list, holder); the pale security-paper page holds the conversation. Every answer closes with a machine-readable line like the bottom of a passport data page, and when a web search runs, a red exit stamp records the exact query that left the laptop and when. Answers from model memory carry no stamp. The metaphor is load-bearing: it is how the product's one privacy promise (only the search query leaves the machine) stays visible and truthful rather than decorative.
 
-The register is document printing, not software chrome: square-cut corners, hairline rules, flat tonal layers, authored guilloche linework at the page margin and on the sign-in emblem, and a monospace that appears only where a machine would print. The page reads quietly so the two inks that matter, the exit stamp and the masked token, carry the story.
+The register is document printing, not software chrome: square-cut corners, hairline rules, flat tonal layers, authored guilloche linework at the page margin and on the sign-in emblem, and a monospace that appears only where a machine would print. The page reads quietly so the two inks that matter, the exit stamp and the held-back token, carry the story.
 
 It refuses the dark-gradient AI chat, the purple-glass look this replaced, and the white ChatGPT clone.
 
 **Key Characteristics:**
 - Two materials: navy cover (chrome) and security paper (content), never blended.
-- Red ink marks only what crosses the border or what was masked.
+- Red ink marks only what crosses the border or what was held back at it.
 - Monospace is machine print: MRZ lines, dates, timings, tokens, stamped queries, model id, kbd, source hosts.
 - Flat and square: 2px corners, no elevation shadows on the page.
 - Guilloche linework lives in the margins, never under text.
@@ -196,7 +196,7 @@ A cool navy cover against warm security paper, with teal as the working ink, red
 - **Teal** (#2f6b5c): links, focus rings on paper, the compose field's focus border and caret, the answer timing rule, list counters. Teal Deep (#24564a) is link hover.
 
 ### Tertiary
-- **Stamp Red** (#9d2a3c): exit stamps and masked tokens, with Stamp Red Wash (rgb(157 42 60 / 0.08)) behind tokens. The build also lends it to the two alarm states, the error panel and the armed delete button.
+- **Stamp Red** (#9d2a3c): exit stamps and held-back tokens, with Stamp Red Wash (rgb(157 42 60 / 0.08)) behind tokens. The build also lends it to the two alarm states, the error panel and the armed delete button.
 - **Cover Gold** (#c9a95c): on the navy cover only: wordmark subtitle, active conversation date, holder initial, and focus rings inside the cover.
 
 ### Neutral
@@ -208,7 +208,7 @@ A cool navy cover against warm security paper, with teal as the working ink, red
 - **Ink** (#0f1720), **Ink Muted** (#4a5560), **Ink Faint** (#5c6570): body text, secondary text, and placeholders/hints.
 
 ### Named Rules
-**The Border Ink Rule.** Red ink is printed only where something crossed the border (an exit stamp) or was held back at it (a masked token); the error panel and armed delete are the only other places it appears. A refused answer gets a stamp in Ink Muted, not red, because nothing left.
+**The Border Ink Rule.** Red ink is printed only where something crossed the border (an exit stamp) or was held back at it (a held-back token); the error panel and armed delete are the only other places it appears. A refused answer gets a stamp in Ink Muted, not red, because nothing left.
 
 **The Cover Gold Rule.** Gold exists only on navy. If gold appears on paper, it is wrong.
 
@@ -230,7 +230,7 @@ A cool navy cover against warm security paper, with teal as the working ink, red
 - **Mono Code** (400, 13px, 1.6): inline and block code.
 
 ### Named Rules
-**The Machine Print Rule.** B612 Mono sets only what a machine would print: MRZ lines, dates, timings, masked tokens, stamped queries and stamp text, the model id, kbd hints, source hosts, list counters. Every sentence a person reads as prose is Public Sans.
+**The Machine Print Rule.** B612 Mono sets only what a machine would print: MRZ lines, dates, timings, held-back tokens, stamped queries and stamp text, the model id, kbd hints, source hosts, list counters. Every sentence a person reads as prose is Public Sans.
 
 **The Field Break Rule.** An MRZ line may only break after a `<<` field separator (inserted as `<wbr>`), never inside a field; on wide screens it never wraps and clips instead.
 
@@ -273,16 +273,16 @@ Plain, square, confident. 40px tall, 0 1.1rem padding, 14px/600 Public Sans, 2px
 A white field with a Field Edge border at 2px corners holding an auto-growing textarea and the Ask button. Focus turns the whole field's border teal (150ms) with a teal caret; no outer glow.
 
 ### Question and "The model read"
-Questions are Sea-Green Tint blocks, right-aligned. When the model saw a masked version, it appears under a dashed Tint Deep rule, labeled "The model read", with masked tokens inline.
+Questions are Sea-Green Tint blocks, right-aligned. When private details stayed on the laptop, their kinds appear under a dashed Tint Deep rule, labeled "Kept on this laptop", as tokens.
 
-### Masked token
-Bold 12px B612 Mono in Stamp Red on Stamp Red Wash, 2px corners, never wrapping: `<PERSON_1>`.
+### Held-back token
+Bold 12px B612 Mono in Stamp Red on Stamp Red Wash, 2px corners, never wrapping. Names the kind of detail, never the detail itself: `name`.
 
 ### Answer
 Body text at measure, then (for web answers) a sources list under a hairline: titles as teal links, hosts in mono. A timing row follows: a 3px teal rule whose width is 6px per second (capped at 12rem) beside the mono duration. The answer closes with its MRZ line.
 
 ### MRZ line (signature)
-A 44-character machine-readable line on the MRZ Band: route (WEB, MEMORY or BLOCKED), date, masked count, and NOTHING<LEFT<THIS<LAPTOP when nothing did. A fresh answer's line types in two characters per frame behind a blinking block caret; history renders it whole.
+A 44-character machine-readable line on the MRZ Band: route (WEB, MEMORY or BLOCKED), date, count of kinds kept, and NOTHING<LEFT<THIS<LAPTOP when nothing did. A fresh answer's line types in two characters per frame behind a blinking block caret; history renders it whole.
 
 ### Exit stamp (signature)
 A 15.5rem red impression floated right of the answer: EXIT with date and time, "Left this laptop", each search query between dashed rules, "Sent to Tavily web search". It lands with a 260ms press (scale 1.18 to 1, fading in) at its own rotation. A moderation refusal prints a REFUSED stamp in Ink Muted. Memory answers print no stamp.
@@ -292,6 +292,9 @@ Rows of title plus mono date on navy; hover and the active row fill Raised navy,
 
 ### Empty visa page
 Headline statement, three mono-numbered steps (01 to 03 in teal), a dashed tilted stamp slot reading "No exits yet", white example-question buttons (hover border teal), and a blank MRZ line.
+
+### Dossier
+"What your searches reveal", opened from an outlined button on the rail. Guesses are an 18px list between hairline rules, each followed by how sure the snoop is and the searches it used, set in mono Stamp Red with a dashed border because they crossed the border. The model runs only when "Profile me" is pressed. The compose field is hidden on this page.
 
 ### Sign-in data page
 Emblem column on tint, title with a one-line subtitle, a definition list of Model, Web, Privacy, Leaves in 13px/600 labels, the primary GitHub button, and a two-line MRZ block.
