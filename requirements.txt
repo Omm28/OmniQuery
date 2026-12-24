@@ -1,31 +1,20 @@
-# ── Core ──────────────────────────────────────────────────────────────────────
-fastapi>=0.111.0
-uvicorn[standard]>=0.29.0
-aiofiles>=23.0.0             # Required by FastAPI StaticFiles
-pydantic>=2.7.0
-python-dotenv>=1.0.1
+# Tested versions, up to the next release that may break something.
+# Web
+fastapi>=0.135,<1
+uvicorn[standard]>=0.42,<1
+httpx>=0.28,<1               # search and GitHub sign-in
+pydantic>=2.12,<3
+python-dotenv>=1.2,<2
 
-# ── LLM (Ollama) ──────────────────────────────────────────────────────────────
-langchain-ollama>=0.1.0      # LangChain-compatible ChatOllama wrapper
-langchain-core>=0.2.0        # BaseChatModel, HumanMessage, ToolMessage, @tool
+# Local model and agent
+langchain-ollama>=1.2,<2
+langchain-core>=1.2,<2
+langgraph>=1.1,<2
 
-# ── LangGraph ─────────────────────────────────────────────────────────────────
-langgraph>=0.1.0
+# The border: checksum-validated ID, card and phone detection
+presidio-analyzer>=2.2.360,<3
 
-# ── HTTP client (for search tools) ────────────────────────────────────────────
-httpx>=0.27.0                # Used by search.py and auth/routes.py
-
-# ── ORM ───────────────────────────────────────────────────────────────────────
-sqlmodel>=0.0.16             # SQLModel ORM — SQLAlchemy 2 + Pydantic, by FastAPI author
-
-
-# ── PII Anonymization ────────────────────────────────────────────────────────
-presidio-analyzer>=2.2.0     # Microsoft Presidio — NLP-powered PII detection
-presidio-anonymizer>=2.2.0   # Microsoft Presidio — PII replacement engine
-spacy>=3.7.0                 # NLP backend required by Presidio analyzer
-
-
-# ── Auth ───────────────────────────────────────────────────────────────────────
-PyJWT>=2.8.0                 # JWT sign / verify (HS256)
-itsdangerous>=2.1.0          # Starlette SessionMiddleware signing
-
+# Storage and sign-in
+sqlmodel>=0.0.37,<0.1
+PyJWT>=2.12,<3
+itsdangerous>=2.2,<3         # signs the sign-in session

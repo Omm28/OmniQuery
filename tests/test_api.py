@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app.main as main
+from app.graph import AgentResult
 from app.auth.dependencies import get_current_user
 from app.database import create_table, upsert_user
 
@@ -28,10 +29,9 @@ def agent_calls(monkeypatch):
     """Replace the LLM agent; record the messages it was given."""
     calls: list[list] = []
 
-    def fake_run_agent(messages):
+    def fake_run_agent(messages, told):
         calls.append(messages)
-        # Echo the placeholder back, as a real model would when it refers to the user.
-        return "Hello <PERSON_1>, noted.", "llm", []
+        return AgentResult("Noted.", "llm", [])
 
     monkeypatch.setattr(main, "run_agent_traced", fake_run_agent)
     return calls
@@ -44,24 +44,11 @@ def test_ask_requires_auth():
     assert client.post("/ask", json={"query": "hi"}).status_code == 401
 
 
-def test_llm_never_sees_raw_pii_in_history(as_user, agent_calls):
+def test_follow_up_carries_the_conversation(as_user, agent_calls):
     as_user("a")
-    first = client.post("/ask", json={"query": "I'm John Smith, mail me at js@corp.io"})
-    assert first.status_code == 200
-    body = first.json()
-    # The user gets their real name back, and that is what is stored.
-    assert body["answer"] == "Hello John Smith, noted."
-
-    second = client.post(
-        "/ask",
-        json={"query": "What did I say my email was?", "conversation_id": body["conversation_id"]},
-    )
-    assert second.status_code == 200
-
-    sent_to_llm = " ".join(m.content for m in agent_calls[1])
-    assert "John Smith" not in sent_to_llm
-    assert "js@corp.io" not in sent_to_llm
-    assert "<PERSON_1>" in sent_to_llm and "<EMAIL_ADDRESS_1>" in sent_to_llm
+    first = client.post("/ask", json={"query": "I'm John Smith"}).json()
+    client.post("/ask", json={"query": "What's my name?", "conversation_id": first["conversation_id"]})
+    assert [m.content for m in agent_calls[1]] == ["I'm John Smith", "Noted.", "What's my name?"]
 
 
 def test_history_is_isolated_per_user(as_user, agent_calls):
@@ -82,7 +69,7 @@ def test_history_is_isolated_per_user(as_user, agent_calls):
 def test_agent_failure_does_not_leak_internals(as_user, monkeypatch):
     as_user("a")
 
-    def boom(_):
+    def boom(*_):
         raise RuntimeError("Cannot reach Ollama at http://10.0.0.5:11434")
 
     monkeypatch.setattr(main, "run_agent_traced", boom)
@@ -96,3 +83,55 @@ def test_profanity_is_blocked_before_the_agent(as_user, agent_calls):
     resp = client.post("/ask", json={"query": "what the fuck"})
     assert resp.json()["source"] == "moderation"
     assert agent_calls == []
+
+
+def test_dossier_reads_only_your_own_sent_searches(as_user, monkeypatch):
+    seen = []
+    monkeypatch.setattr(main, "profile", lambda searches: seen.append(searches) or [
+        {"topic": "home", "guess": "They live in Pune.", "sureness": "likely", "searches": [0]}])
+    for user, question, searches, held in [
+        ("a", "I'm Alice, weather?", ["Pune weather"], ["name"]), ("b", "bob's secret", ["bob search"], []),
+    ]:
+        as_user(user)
+        monkeypatch.setattr(main, "run_agent_traced", lambda *_, s=searches, h=held: AgentResult("ok", "web_search", s, [], h))
+        client.post("/ask", json={"query": question})
+
+    as_user("a")
+    sent = client.get("/dossier").json()
+    assert [s["query"] for s in sent["searches"]] == ["Pune weather"] and sent["held"] == {"name": 1}
+    assert seen == []  # looking at the list does not run the model
+
+    assert client.post("/dossier").json()["guesses"][0]["guess"] == "They live in Pune."
+    assert seen == [["Pune weather"]]
+
+
+def test_dossier_explains_a_model_failure(as_user, monkeypatch):
+    def boom(*_):
+        raise RuntimeError("secret internals")
+    monkeypatch.setattr(main, "profile", boom)
+    as_user("a")
+    resp = client.post("/dossier")
+    assert resp.status_code == 503 and "Ollama" in resp.text and "secret" not in resp.text
+
+
+def test_dossier_requires_auth():
+    assert client.get("/dossier").status_code == client.post("/dossier").status_code == 401
+
+
+def test_old_questions_stay_guarded_after_the_model_forgets_them(as_user, monkeypatch):
+    calls = []
+    monkeypatch.setattr(main, "run_agent_traced", lambda m, told: calls.append((m, told)) or AgentResult("Hi John", "llm", []))
+    as_user("a")
+    conv = client.post("/ask", json={"query": "I'm John Smith"}).json()["conversation_id"]
+    for i in range(main.HISTORY_TURNS + 1):
+        client.post("/ask", json={"query": f"question {i}", "conversation_id": conv})
+    messages, told = calls[-1]
+    assert told == ["I'm John Smith"] and "I'm John Smith" not in [m.content for m in messages]
+
+
+def test_a_stopped_ollama_is_explained(as_user, monkeypatch):
+    def down(*_):
+        raise ConnectionError("Failed to connect")
+    monkeypatch.setattr(main, "run_agent_traced", down)
+    as_user("a")
+    assert "Start Ollama" in client.post("/ask", json={"query": "hi"}).json()["detail"]

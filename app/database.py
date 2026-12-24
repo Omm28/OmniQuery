@@ -1,16 +1,16 @@
 """
 Database layer — powered by SQLModel (SQLAlchemy 2 + Pydantic).
-All public functions return plain dict objects so callers need zero changes.
+All public functions return plain dicts. Conversation reads and deletes are
+always scoped to one user.
 """
 
 import json
 import os
-from contextlib import contextmanager
+from collections import Counter
 from datetime import datetime, timezone
-from typing import Generator
 
-from sqlalchemy import text
-from sqlmodel import Session, SQLModel, create_engine, select, func
+from sqlalchemy import delete, text
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.models import ConversationMessage, User
 from app.logger import logger
@@ -24,11 +24,6 @@ _engine = create_engine(
     connect_args={"check_same_thread": False},
 )
 
-@contextmanager
-def _get_session() -> Generator[Session, None, None]:
-    with Session(_engine) as session:
-        yield session
-
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -36,10 +31,10 @@ def _now() -> str:
 # table, so older databases get them here.
 _ADDED_COLUMNS = {
     "searches": "TEXT",
-    "masked": "INTEGER NOT NULL DEFAULT 0",
+    "masked": "INTEGER NOT NULL DEFAULT 0",  # unused; NOT NULL in existing databases
     "seconds": "REAL",
-    "model_query": "TEXT",
     "sources": "TEXT",
+    "held": "TEXT",
 }
 
 
@@ -54,7 +49,7 @@ def create_table() -> None:
     logger.info("SQLModel | tables verified / created")
 
 def upsert_user(*, github_id: int, login: str, email: str | None, name: str, avatar_url: str) -> dict:
-    with _get_session() as session:
+    with Session(_engine) as session:
         user = session.exec(select(User).where(User.github_id == github_id)).first()
         now = _now()
         if user:
@@ -73,13 +68,8 @@ def upsert_user(*, github_id: int, login: str, email: str | None, name: str, ava
         session.refresh(user)
         return _user_dict(user)
 
-def get_user_by_github_id(github_id: int) -> dict | None:
-    with _get_session() as session:
-        user = session.exec(select(User).where(User.github_id == github_id)).first()
-        return _user_dict(user) if user else None
-
 def get_user_by_id(user_id: int) -> dict | None:
-    with _get_session() as session:
+    with Session(_engine) as session:
         user = session.get(User, user_id)
         return _user_dict(user) if user else None
 
@@ -91,70 +81,80 @@ def _user_dict(user: User) -> dict:
     }
 
 def save_conversation(
-    conversation_id: str, query: str, answer: str, source: str, user_id: int | None = None,
-    *, searches: list[str] | None = None, masked: int = 0, seconds: float | None = None,
-    model_query: str | None = None, sources: list[dict] | None = None,
+    conversation_id: str, query: str, answer: str, source: str, user_id: int,
+    *, searches: list[str] | None = None, seconds: float | None = None,
+    sources: list[dict] | None = None, held: list[str] | None = None,
 ) -> None:
-    with _get_session() as session:
+    with Session(_engine) as session:
         msg = ConversationMessage(
             conversation_id=conversation_id, query=query, answer=answer,
             source=source, user_id=user_id, timestamp=_now(),
-            searches=json.dumps(searches or []), masked=masked, seconds=seconds,
-            model_query=model_query, sources=json.dumps(sources or []),
+            searches=json.dumps(searches or []), seconds=seconds,
+            sources=json.dumps(sources or []), held=json.dumps(held or []),
         )
         session.add(msg)
         session.commit()
 
-def get_conversations(limit: int = 10, user_id: int | None = None) -> list[dict]:
-    sql_template = """
+def get_conversations(user_id: int, limit: int = 10) -> list[dict]:
+    """A user's conversations, most recently active first."""
+    sql = text("""
         SELECT
             c.conversation_id,
-            MIN(c.timestamp)  AS first_time,
-            (SELECT query FROM conversations WHERE conversation_id = c.conversation_id {user_sub} ORDER BY timestamp ASC, id ASC LIMIT 1) AS first_query,
+            (SELECT query FROM conversations
+              WHERE conversation_id = c.conversation_id AND user_id = :uid
+              ORDER BY timestamp, id LIMIT 1) AS first_query,
             MAX(c.timestamp) AS last_updated
         FROM conversations c
-        {user_main}
+        WHERE c.user_id = :uid
         GROUP BY c.conversation_id
-        ORDER BY last_updated DESC
+        ORDER BY last_updated DESC, MAX(c.id) DESC
         LIMIT :limit
-    """
-    with _get_session() as session:
-        if user_id is not None:
-            sql = sql_template.format(user_sub="AND user_id = :uid", user_main="WHERE c.user_id = :uid")
-            rows = session.exec(text(sql), params={"uid": user_id, "limit": limit}).fetchall()
-        else:
-            sql = sql_template.format(user_sub="", user_main="")
-            rows = session.exec(text(sql), params={"limit": limit}).fetchall()
-    return [{"conversation_id": r[0], "first_query": r[2], "last_updated": r[3]} for r in rows]
+    """)
+    with _engine.connect() as conn:
+        rows = conn.execute(sql, {"uid": user_id, "limit": limit}).mappings().all()
+    return [dict(row) for row in rows]
 
-def get_messages_by_conversation(conversation_id: str, user_id: int | None = None) -> list[dict]:
-    with _get_session() as session:
-        stmt = select(ConversationMessage).where(ConversationMessage.conversation_id == conversation_id)
-        if user_id is not None:
-            stmt = stmt.where(ConversationMessage.user_id == user_id)
-        # Timestamps only have 1-second resolution; the row id breaks ties.
-        stmt = stmt.order_by(ConversationMessage.timestamp, ConversationMessage.id)
+def _owned(conversation_id: str, user_id: int) -> tuple:
+    return (ConversationMessage.conversation_id == conversation_id, ConversationMessage.user_id == user_id)
+
+def get_messages_by_conversation(conversation_id: str, user_id: int, last: int | None = None) -> list[dict]:
+    """Messages oldest first; *last* limits the result to the newest N."""
+    # Timestamps only have 1-second resolution; the row id breaks ties.
+    stmt = (
+        select(ConversationMessage)
+        .where(*_owned(conversation_id, user_id))
+        .order_by(ConversationMessage.timestamp.desc(), ConversationMessage.id.desc())
+        .limit(last)
+    )
+    with Session(_engine) as session:
         messages = session.exec(stmt).all()
     return [
         {
             "query": m.query, "answer": m.answer, "source": m.source, "timestamp": m.timestamp,
             "searches": json.loads(m.searches) if m.searches else [],
-            "masked": m.masked or 0, "seconds": m.seconds,
-            "model_query": m.model_query,
+            "seconds": m.seconds,
             "sources": json.loads(m.sources) if m.sources else [],
+            "held": json.loads(m.held) if m.held else [],
         }
-        for m in messages
+        for m in reversed(messages)
     ]
 
-def delete_conversation(conversation_id: str, user_id: int | None = None) -> bool:
-    with _get_session() as session:
-        stmt = select(ConversationMessage).where(ConversationMessage.conversation_id == conversation_id)
-        if user_id is not None:
-            stmt = stmt.where(ConversationMessage.user_id == user_id)
+def get_sent_searches(user_id: int) -> tuple[list[dict], dict[str, int]]:
+    """Everything a user's saved questions sent out, oldest first, and how many
+    questions had each kind of private detail kept back."""
+    stmt = (
+        select(ConversationMessage.searches, ConversationMessage.held, ConversationMessage.timestamp)
+        .where(ConversationMessage.user_id == user_id)
+        .order_by(ConversationMessage.timestamp, ConversationMessage.id)
+    )
+    with Session(_engine) as session:
         rows = session.exec(stmt).all()
-        if not rows:
-            return False
-        for row in rows:
-            session.delete(row)
+    sent = [{"query": q, "timestamp": at} for searches, _, at in rows for q in json.loads(searches or "[]")]
+    held = Counter(kind for _, kinds, _ in rows for kind in json.loads(kinds or "[]"))
+    return sent, dict(held.most_common())
+
+def delete_conversation(conversation_id: str, user_id: int) -> bool:
+    with Session(_engine) as session:
+        result = session.exec(delete(ConversationMessage).where(*_owned(conversation_id, user_id)))
         session.commit()
-    return True
+    return result.rowcount > 0

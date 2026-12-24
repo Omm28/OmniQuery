@@ -2,16 +2,9 @@ import cli
 from app.graph import AgentResult
 
 
-def test_cli_masks_the_question_and_restores_the_answer(monkeypatch):
-    seen = []
-
-    def fake_agent(messages):
-        seen.append(messages[-1].content)
-        return AgentResult("Hello <PERSON_1>", "llm", [])
-
-    monkeypatch.setattr(cli, "run_agent_traced", fake_agent)
-    result = cli.ask("I'm John Smith, say hi")
-
-    assert seen == ["I'm <PERSON_1>, say hi"]
-    assert result["answer"] == "Hello John Smith"
-    assert result["masked"] == 1 and result["searches"] == []
+def test_verbose_shows_what_left_and_what_stayed(monkeypatch, capsys):
+    result = AgentResult("Max won.", "web_search", ["f1 race winner"], [], ["name"])
+    monkeypatch.setattr(cli, "run_agent_traced", lambda messages: result)
+    cli.run_query("I'm John Smith, who won?", verbose=True)
+    out = capsys.readouterr().out
+    assert "Sent       : f1 race winner" in out and "Held back  : name" in out and "Max won." in out

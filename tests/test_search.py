@@ -1,11 +1,7 @@
-from datetime import date
-
 import pytest
 
 from app.tools import search
 from app.tools.search import _build_payload, recency_window
-
-TODAY = date(2026, 12, 16)
 
 
 @pytest.mark.parametrize(
@@ -25,7 +21,7 @@ TODAY = date(2026, 12, 16)
     ],
 )
 def test_recency_window(query, expected):
-    assert recency_window(query, TODAY) == expected
+    assert recency_window(query) == expected
 
 
 def test_legacy_mode_keeps_original_payload():
@@ -53,3 +49,24 @@ def test_recency_mode_uses_news_filter_only_when_recent():
 def test_unknown_mode_is_rejected():
     with pytest.raises(ValueError):
         _build_payload("x", "bogus")
+
+
+@pytest.mark.parametrize("query", [
+    "How do I deliver a vegetable order?", "Oliver Twist plot summary", "What do you know about snow",
+])
+def test_keywords_match_whole_words_only(query):
+    p = _build_payload(query, "recency")
+    assert p["search_depth"] == "basic" and "time_range" not in p
+
+
+def test_keywords_still_match_plurals():
+    assert _build_payload("cricket scores", "recency")["search_depth"] == "advanced"
+
+
+@pytest.mark.parametrize("query, question, expected", [
+    ("2026 men", "Who won the 2026 men's T20 final?", "Who won the 2026 men's T20 final?"),
+    ("2026 men's T20 winner", "Who won the 2026 men's T20 final?", "2026 men's T20 winner"),
+    ("Pune weather", "What's the weather in Pune?", "Pune weather"),
+])
+def test_a_query_cut_at_an_apostrophe_is_mended(query, question, expected):
+    assert search._mend(query, question) == expected

@@ -1,9 +1,11 @@
+import json
 import re
 from typing import Literal
 
 from langchain_core.messages import SystemMessage, AIMessage, HumanMessage, ToolMessage
 
-from app.llm_langchain import chat_llm
+from app.border import inspect
+from app.llm_langchain import chat_llm, make_extractor
 from app.tools.search import web_search
 from app.logger import logger
 from datetime import date, timedelta
@@ -40,7 +42,7 @@ You have a `web_search` tool for real-time data. Use it wisely:
 ### Examples:
 - User: "Hi there!" -> **No Search**. Response: "Hello! How can I help you today?"
 - User: "TCP vs UDP" -> **No Search**. Response: "TCP is connection-oriented, while UDP is..."
-- User: "IPL score" -> **Search**. Query: "IPL 2026 match result {today_date}"
+- User: "IPL score" -> **Search**. Query: "IPL {year} match result {today_date}"
 
 ---
 
@@ -60,13 +62,8 @@ When researching recent events:
 - **Accuracy**: Treat search results as the source of truth for current events.
 
 ---
-
-
 """
 
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
 CONTEXT_MANAGEMENT_PROMPT = """\
 ## CONTEXT ISOLATION — CURRENT QUERY IS STANDALONE
 
@@ -84,9 +81,6 @@ If an entity is not explicitly stated in the current query, do not invent or
 infer it from prior context.
 """
 
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
 _STOPWORDS = frozenset(
     {
         "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
@@ -133,16 +127,9 @@ def _detect_topic_shift(messages: list) -> bool:
     intersection = current_kw & prior_kw
     overlap = len(intersection) / min(len(current_kw), len(prior_kw))
 
-    logger.debug(
-        "_detect_topic_shift | overlap=%.3f | current=%s | prior=%s",
-        overlap,
-        sorted(current_kw)[:8],
-        sorted(prior_kw)[:8],
-    )
     return overlap < 0.20
 
-_tools = [web_search]
-_llm_with_tools = chat_llm.bind_tools(_tools)
+_llm_with_tools = chat_llm.bind_tools([web_search])
 
 DIRECT_ANSWER_PROMPT = """\
 You are a helpful AI assistant. Answer the user's question directly and concisely
@@ -163,37 +150,85 @@ Answer now using the search results above. If they do not contain the answer,
 say so plainly.
 """
 
+# Models are trained to back away from personal details, and now and then refuse
+# a harmless question because of them. Telling the model not to made it refuse
+# more often, so a refused question is asked again without the details.
+_REFUSAL = re.compile(
+    r"^\W*(?:i'm sorry,? (?:but )?)?i (?:can't|cannot|can not|won't|am unable to|'m unable to) "
+    r"(?:help|assist|provide|fulfill|answer|discuss|share|engage)", re.IGNORECASE)
+
+
+def _without_private_details(question: str) -> str | None:
+    """The question minus names, addresses and numbers, or None if that changes nothing."""
+    cleaned = inspect(question, [question]).sent
+    return cleaned if cleaned != question else None
+
+
+# ── Search or not ────────────────────────────────────────────────────────────
+# Every search leaves the machine, so a needless one is a needless leak. The
+# first version of this step sent "What is the capital of France?" to the web.
+
+# Words that plainly mean "now" settle it without asking the model.
+_NOW = re.compile(
+    r"\b(?:today|tonight|tomorrow|yesterday|last night|right now|currently|current|latest|newest"
+    r"|this (?:week|weekend|month|year|season)|last (?:week|weekend|month)|weather|forecast|news"
+    r"|live score|stock price|share price|exchange rate)\b", re.IGNORECASE)
+
 ROUTER_PROMPT = """\
-You are a classification router. Your ONLY job is to decide if the USER QUERY requires a web search for real-time, current, or recent information (e.g., sports scores, news, weather, stock prices, or recent events).
+Sort the message into one kind.
 
-USER QUERY: "{query}"
+task: write, rewrite, translate, explain, summarise, calculate, code, advice, how-to, thanks or small talk.
+fixed: a fact that stays the same every year: history, geography, science, definitions, rules of a game, books and art, records of retired people, who won in a named past year.
+current: a fact that can change or is recent: who holds a job, results, tables and schedules, prices, products, releases, laws and deadlines, events, strikes, outages, anything about a living person's latest work.
 
-Respond with EXACTLY ONE WORD: "YES" if it requires search, or "NO" if it does not. DO NOT answer the query, and DO NOT explain your reasoning.
-
-Examples:
-USER QUERY: "hi there" -> NO
-USER QUERY: "what is tcp vs udp" -> NO
-USER QUERY: "explain what a binary search tree is" -> NO
-USER QUERY: "who won the ipl game yesterday" -> YES
-USER QUERY: "current price of bitcoin" -> YES
-USER QUERY: "Summarize the top news from today." -> YES
-"""
-
-def parse_router_decision(reply: str) -> bool:
-    """True if the router's reply starts with YES (ignoring quotes/punctuation).
-
-    Only the first word counts: a reply like "NO. ... YES" is a NO.
-    """
-    words = reply.strip().split()
-    return bool(words) and words[0].strip("\"'.,:;!*").upper() == "YES"
+"What is the capital of Peru?" -> fixed
+"How many Olympic medals did Carl Lewis win?" -> fixed
+"who won the 1998 World Cup" -> fixed
+"explain inflation" -> task
+"write a poem for Asha" -> task
+"who is the president of Brazil" -> current
+"train strike in Delhi" -> current
+"when is the next Marvel film" -> current"""
+_router = make_extractor({
+    "type": "object",
+    "properties": {"kind": {"type": "string", "enum": ["task", "fixed", "current"]}},
+    "required": ["kind"],
+})
 
 
 def needs_search(query: str) -> bool:
-    """Ask the LLM whether *query* needs real-time information (web search)."""
-    router_msgs = [HumanMessage(content=ROUTER_PROMPT.format(query=query))]
-    decision = chat_llm.invoke(router_msgs).content
-    logger.info("agent_node | router=%r | query=%r", decision.strip()[:40], query)
-    return parse_router_decision(decision)
+    """Whether *query* asks for something that changes, so it needs the web."""
+    year = date.today().year
+    if _NOW.search(query) or re.search(rf"\b(?:{year - 1}|{year}|{year + 1}|{year + 2})\b", query):
+        logger.info("agent_node | router=now")
+        return True
+    reply = _router.invoke([SystemMessage(content=ROUTER_PROMPT), HumanMessage(content=f'Message: "{query}"')]).content
+    kind = json.loads(reply)["kind"]
+    logger.info("agent_node | router=%s", kind)
+    return kind == "current"
+
+
+# "what about Germany?", "who coaches them?": means nothing without the question before.
+_FOLLOW_UP = re.compile(
+    r"^\W*(?:and|but|so|what about|how about)\b|\b(?:he|she|they|it|his|her|hers|their|its|him|them|there|that|those)\b", re.IGNORECASE)
+
+
+def _in_context(questions: list[str]) -> str:
+    """The latest question, together with the previous one if it leans on it."""
+    if not questions:
+        return ""
+    latest = questions[-1]
+    if len(questions) > 1 and len(latest.split()) <= 8 and _FOLLOW_UP.search(latest) and not re.match(r"\W*(?:ok|okay|thanks|thank you|great|cool)\b", latest, re.IGNORECASE):
+        return f"{questions[-2]} {latest}"
+    return latest
+
+
+# An answer from memory that admits the model does not know.
+_UNSURE = re.compile(
+    r"\b(?:i (?:don't|do not) have (?:any |enough |specific )?(?:information|details|data|knowledge)"
+    r"|i'm not (?:aware|sure|familiar)|i am not (?:aware|sure)|i (?:don't|do not) know|i couldn't find"
+    r"|(?:has|have) not (?:yet )?(?:been|taken|happened|occurred)|(?:hasn't|haven't) (?:yet )?(?:been|taken|happened|occurred)"
+    r"|(?:my|last) (?:knowledge|training|update)|as of my)\b", re.IGNORECASE)
 
 
 def _searches_this_turn(messages: list) -> int:
@@ -207,75 +242,58 @@ def _searches_this_turn(messages: list) -> int:
     return count
 
 
-def agent_node(state: dict) -> dict:
-    messages = list(state["messages"])
-
-    today = date.today()
-    yesterday = today - timedelta(days=1)
-    formatted_prompt = AGENT_SYSTEM_PROMPT.format(
+def _agent_prompt(today: date) -> str:
+    return AGENT_SYSTEM_PROMPT.format(
         today_date=today.strftime("%B %d, %Y"),
-        yesterday_date=yesterday.strftime("%B %d, %Y"),
+        yesterday_date=(today - timedelta(days=1)).strftime("%B %d, %Y"),
+        year=today.year,
     )
 
-    
-    if not messages or not isinstance(messages[0], SystemMessage):
-        messages = [SystemMessage(content=formatted_prompt)] + messages
 
-    # ── Topic-shift detection & context isolation ────────────────────────────
-    
-    convo_messages = [m for m in messages if not isinstance(m, SystemMessage)]
-    if _detect_topic_shift(convo_messages):
-        logger.info("agent_node | topic shift detected — injecting CONTEXT_MANAGEMENT_PROMPT")
-        
-        # Guarantee we inject it safely right before the LAST HumanMessage,
-        # avoiding issues if the LLM is in a tool-calling loop.
-        human_indices = [i for i, m in enumerate(messages) if isinstance(m, HumanMessage)]
-        if human_indices:
-            last_human_idx = human_indices[-1]
-            injection = SystemMessage(content=CONTEXT_MANAGEMENT_PROMPT)
-            messages.insert(last_human_idx, injection)
-    # ─────────────────────────────────────────────────────────────────────────
+def agent_node(state: dict) -> dict:
+    history = list(state["messages"])
 
-    # ── Router: Decide if tools should be enabled ────────────────────────────
-    human_messages = [m for m in messages if isinstance(m, HumanMessage)]
-    last_human_text = human_messages[-1].content if human_messages else ""
+    # On a topic change, tell the model to set earlier turns aside. It goes
+    # right before the latest question, which stays put during tool rounds.
+    if _detect_topic_shift(history):
+        logger.info("agent_node | topic shift detected, isolating the new question")
+        latest = max(i for i, m in enumerate(history) if isinstance(m, HumanMessage))
+        history.insert(latest, SystemMessage(content=CONTEXT_MANAGEMENT_PROMPT))
 
-    has_tool_message = isinstance(messages[-1], ToolMessage)
-
-    if has_tool_message:
-        if _searches_this_turn(messages) >= MAX_SEARCHES:
+    llm = _llm_with_tools
+    use_tool_prompt = True
+    if isinstance(history[-1], ToolMessage):
+        if _searches_this_turn(history) >= MAX_SEARCHES:
             logger.info("agent_node | search limit (%d) reached, answering without tools", MAX_SEARCHES)
-            messages = messages + [SystemMessage(content=SEARCH_LIMIT_PROMPT)]
+            history.append(SystemMessage(content=SEARCH_LIMIT_PROMPT))
             llm = chat_llm
-        else:
-            llm = _llm_with_tools
     else:
-        if needs_search(last_human_text):
-            llm = _llm_with_tools
-        else:
-            # Swap in the lean, tool-free system prompt so the model
-            # doesn't narrate search workflows for simple questions. Only the
-            # main prompt (index 0) is replaced: a topic-shift instruction
-            # inserted above must survive.
-            direct = SystemMessage(content=DIRECT_ANSWER_PROMPT.format(
-                today_date=today.strftime("%A, %B %d, %Y"),
-            ))
-            messages = [direct] + messages[1:]
-            llm = chat_llm
-    # ─────────────────────────────────────────────────────────────────────────
+        question = _in_context([str(m.content) for m in history if isinstance(m, HumanMessage)])
+        if not needs_search(question):
+            # A lean, tool-free prompt, so the model doesn't narrate search
+            # workflows for simple questions.
+            llm, use_tool_prompt = chat_llm, False
+
+    today = date.today()
+    if use_tool_prompt:
+        prompt = _agent_prompt(today)
+    else:
+        prompt = DIRECT_ANSWER_PROMPT.format(today_date=today.strftime("%A, %B %d, %Y"))
+    messages = [SystemMessage(content=prompt)] + history
 
     logger.info("agent_node | invoking LLM | message_count=%d", len(messages))
     response: AIMessage = llm.invoke(messages)
-    logger.info(
-        "agent_node | tool_calls=%d",
-        len(response.tool_calls) if getattr(response, "tool_calls", None) else 0,
-    )
+    if isinstance(history[-1], HumanMessage) and not response.tool_calls and _REFUSAL.match(str(response.content).replace("’", "'")):
+        if cleaned := _without_private_details(str(history[-1].content)):
+            logger.info("agent_node | refused over private details, asking again without them")
+            response = llm.invoke([*messages[:-1], HumanMessage(content=cleaned)])
+    if not use_tool_prompt and _UNSURE.search(str(response.content).replace("’", "'")):
+        logger.info("agent_node | does not know, allowing a search after all")
+        prompt = _agent_prompt(today)
+        response = _llm_with_tools.invoke([SystemMessage(content=prompt), *history])
+    logger.info("agent_node | tool_calls=%d", len(response.tool_calls))
     return {"messages": [response]}
 
+
 def should_continue(state: dict) -> Literal["tools", "__end__"]:
-    last_message: AIMessage = state["messages"][-1]
-    if last_message.tool_calls:
-        logger.debug("should_continue | routing to tools")
-        return "tools"
-    logger.debug("should_continue | routing to END")
-    return "__end__"
+    return "tools" if state["messages"][-1].tool_calls else "__end__"

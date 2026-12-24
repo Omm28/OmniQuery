@@ -6,7 +6,7 @@ Two tables:
   - conversations  → ConversationMessage
 """
 from typing import Optional
-from sqlmodel import Field, Relationship, SQLModel
+from sqlmodel import Field, SQLModel
 
 class User(SQLModel, table=True):
     __tablename__ = "users"
@@ -18,7 +18,6 @@ class User(SQLModel, table=True):
     avatar_url: Optional[str] = Field(default=None)
     created_at: Optional[str] = Field(default=None)
     last_login: Optional[str] = Field(default=None)
-    messages: list["ConversationMessage"] = Relationship(back_populates="user")
 
 class ConversationMessage(SQLModel, table=True):
     __tablename__ = "conversations"
@@ -31,8 +30,7 @@ class ConversationMessage(SQLModel, table=True):
     timestamp: Optional[str] = Field(default=None)
     # JSON list of the search queries that left the machine for this answer.
     searches: Optional[str] = Field(default=None)
-    masked: int = Field(default=0)
+    masked: int = Field(default=0)  # no longer used, but NOT NULL in existing databases
     seconds: Optional[float] = Field(default=None)
-    model_query: Optional[str] = Field(default=None)  # the question as the model read it, if anything was masked
     sources: Optional[str] = Field(default=None)      # JSON list of {title, url}
-    user: Optional[User] = Relationship(back_populates="messages")
+    held: Optional[str] = Field(default=None)         # JSON list of the kinds of detail held back

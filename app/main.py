@@ -1,228 +1,245 @@
-
-import os
-from pathlib import Path
-
-from contextlib import asynccontextmanager
-
-from fastapi import FastAPI, HTTPException, Depends, Query, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, RedirectResponse
-from starlette.middleware.sessions import SessionMiddleware
-
-from app.schemas import QueryRequest, QueryResponse, HealthResponse, Conversation, Message
-from app.graph import run_agent_traced
-from app.logger import logger
-from app.config import OLLAMA_MODEL
-from app.middleware.profanity_filter import contains_profanity, MODERATION_REPLY
-from app.database import create_table, save_conversation, get_conversations, get_messages_by_conversation
-from app.auth.routes import router as auth_router
-from app.auth.dependencies import get_current_user
-from app.auth.jwt import decode_access_token
-from app.auth.config import SESSION_SECRET_KEY
-from app.anonymizer import anonymize, deanonymize
-from langchain_core.messages import HumanMessage, AIMessage
-from typing import List
+import threading
 import time
 import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
 
-_BASE_DIR    = Path(__file__).resolve().parent.parent
-_FRONTEND    = _BASE_DIR / "frontend"
-_STATIC_DIR  = _FRONTEND / "static"
-_INDEX_HTML  = _FRONTEND / "index.html"
+import httpx
+from fastapi import FastAPI, HTTPException, Depends, Query
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from langchain_core.messages import HumanMessage, AIMessage
+from starlette.middleware.sessions import SessionMiddleware
+
+from app.auth.config import SESSION_SECRET_KEY
+from app.auth.dependencies import get_current_user, get_optional_user
+from app.auth.routes import router as auth_router
+from app.border import inspect
+from app.config import OLLAMA_BASE_URL, OLLAMA_MODEL, OLLAMA_NUM_CTX, TAVILY_API_KEY
+from app.database import (
+    create_table,
+    delete_conversation,
+    get_conversations,
+    get_messages_by_conversation,
+    get_sent_searches,
+    save_conversation,
+)
+from app.dossier import profile
+from app.graph import run_agent_traced
+from app.logger import logger
+from app.middleware.profanity_filter import contains_profanity, MODERATION_REPLY
+from app.schemas import Conversation, Dossier, HealthResponse, Message, Outgoing, QueryRequest, QueryResponse
+
+_FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
+HISTORY_TURNS = 5   # previous exchanges given to the model as context
+GUARDED_TURNS = 50  # previous questions whose private details the border still holds back
+
+# Pages and assets are revalidated on every load (a cheap 304 when unchanged),
+# so an edit never leaves a browser running a stale script.
+_REVALIDATE = {"Cache-Control": "no-cache"}
+
+
+class RevalidatedStaticFiles(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(_REVALIDATE)
+        return response
+
+
+def _warm_up() -> None:
+    """Load the border's ID checkers and the model now, not during the first question."""
+    if not TAVILY_API_KEY:
+        logger.warning("TAVILY_API_KEY is not set: questions are answered from the model's own knowledge only.")
+    try:
+        inspect("warm up", ["warm up"])
+        # A generate request without a prompt only loads the model. num_ctx has
+        # to match the chat calls, or Ollama reloads it for them.
+        payload: dict = {"model": OLLAMA_MODEL}
+        if OLLAMA_NUM_CTX > 0:
+            payload["options"] = {"num_ctx": OLLAMA_NUM_CTX}
+        httpx.post(f"{OLLAMA_BASE_URL}/api/generate", json=payload, timeout=120).raise_for_status()
+        logger.info("warm-up | model ready")
+    except httpx.ConnectError:
+        logger.warning("Ollama is not running at %s. Start it, or questions will fail.", OLLAMA_BASE_URL)
+    except Exception as exc:
+        logger.warning("warm-up failed, the first question may be slow or fail: %s", exc)
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     create_table()
+    threading.Thread(target=_warm_up, daemon=True).start()
     yield
 
 
 app = FastAPI(
     lifespan=lifespan,
-    title="Web Search Agent",
+    title="OmniQuery",
     description=(
-        "A LangGraph-powered agent that decides whether to answer a query "
-        "from its own knowledge or search the web for up-to-date information."
+        "A research assistant on a local model. Private details are held back from "
+        "every web search, and every search that leaves is reported."
     ),
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# The page may only talk to this server. Even if something slipped into an
+# answer, the browser would refuse to load it from, or send it to, another site.
+_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; "
+        "font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    ),
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    if request.url.path not in ("/docs", "/redoc"):  # FastAPI loads these from a CDN
+        response.headers.update(_HEADERS)
+    return response
+
 
 app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET_KEY)
-
 app.include_router(auth_router)
+app.mount("/static", RevalidatedStaticFiles(directory=_FRONTEND / "static"), name="static")
 
-if _STATIC_DIR.exists():
-    app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
-    logger.info("Static files mounted from %s", _STATIC_DIR)
 
-_LOGIN_HTML = _FRONTEND / "login.html"
-
-_AUTH_COOKIE = "oq_token"
-
-def _is_authenticated(request: Request) -> bool:
-    """Quick cookie check — no DB hit, just verifies the JWT signature."""
-    token = request.cookies.get(_AUTH_COOKIE)
-    if not token:
-        return False
-    try:
-        decode_access_token(token)
-        return True
-    except Exception:
-        return False
+# ── Pages ────────────────────────────────────────────────────────────────────
+# get_optional_user checks the user still exists, not just the token signature:
+# otherwise a valid cookie for a deleted user bounces between / and /login.
 
 @app.get("/", tags=["Frontend"])
-async def root(request: Request):
-    """Serve the main app. Unauthenticated users are redirected to /login."""
-    if not _is_authenticated(request):
+def root(user: dict | None = Depends(get_optional_user)):
+    if user is None:
         return RedirectResponse(url="/login", status_code=302)
-    if _INDEX_HTML.exists():
-        return FileResponse(str(_INDEX_HTML))
-    return {"status": "ok", "message": "Authenticated. See /docs."}
+    return FileResponse(_FRONTEND / "index.html", headers=_REVALIDATE)
+
 
 @app.get("/login", tags=["Frontend"])
-async def login_page(request: Request):
-    """Serve the login page. Authenticated users are bounced back to /."""
-    if _is_authenticated(request):
+def login_page(user: dict | None = Depends(get_optional_user)):
+    if user is not None:
         return RedirectResponse(url="/", status_code=302)
-    if _LOGIN_HTML.exists():
-        return FileResponse(str(_LOGIN_HTML))
-    
-    return RedirectResponse(url="/auth/login", status_code=302)
+    return FileResponse(_FRONTEND / "login.html", headers=_REVALIDATE)
+
 
 @app.get("/health", response_model=HealthResponse, tags=["Health"])
 async def health():
     return HealthResponse(status="ok", model=OLLAMA_MODEL)
 
-@app.get("/history", response_model=List[Conversation], tags=["History"])
+
+# ── History ──────────────────────────────────────────────────────────────────
+
+@app.get("/history", response_model=list[Conversation], tags=["History"])
 def history(
     limit: int = Query(10, ge=1, le=100),
     current_user: dict = Depends(get_current_user),
 ):
-    try:
-        data = get_conversations(limit, user_id=current_user["id"])
-        return data
-    except Exception as exc:
-        logger.error("Failed to fetch history: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to fetch history")
+    return get_conversations(current_user["id"], limit)
 
-@app.get("/history/{conversation_id}", response_model=List[Message], tags=["History"])
-def get_conversation(
-    conversation_id: str,
-    current_user: dict = Depends(get_current_user),
-):
-    try:
-        data = get_messages_by_conversation(conversation_id, user_id=current_user["id"])
-        if not data:
-            raise HTTPException(status_code=404, detail="Conversation not found")
-        return data
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.error("Failed to fetch conversation: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to fetch conversation")
+
+@app.get("/history/{conversation_id}", response_model=list[Message], tags=["History"])
+def get_conversation(conversation_id: str, current_user: dict = Depends(get_current_user)):
+    messages = get_messages_by_conversation(conversation_id, current_user["id"])
+    if not messages:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return messages
+
 
 @app.delete("/history/{conversation_id}", tags=["History"])
-def delete_conversation_route(
-    conversation_id: str,
-    current_user: dict = Depends(get_current_user),
-):
-    try:
-        from app.database import delete_conversation
-        deleted = delete_conversation(conversation_id, user_id=current_user["id"])
-        if not deleted:
-            raise HTTPException(status_code=404, detail="Conversation not found or not owned by user")
-        return {"status": "ok", "message": "Conversation deleted"}
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.error("Failed to delete conversation: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to delete conversation")
+def delete_conversation_route(conversation_id: str, current_user: dict = Depends(get_current_user)):
+    if not delete_conversation(conversation_id, current_user["id"]):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return {"status": "ok", "message": "Conversation deleted"}
 
-# Sync (not async) on purpose: the agent, Presidio and SQLite calls all block,
+
+# ── Dossier ──────────────────────────────────────────────────────────────────
+
+@app.get("/dossier", response_model=Outgoing, tags=["Dossier"])
+def outgoing(current_user: dict = Depends(get_current_user)):
+    """Everything your saved questions sent to the search provider."""
+    searches, held = get_sent_searches(current_user["id"])
+    return {"searches": searches, "held": held}
+
+
+@app.post("/dossier", response_model=Dossier, tags=["Dossier"])
+def dossier(current_user: dict = Depends(get_current_user)):
+    """What the local model can work out about you from those searches alone."""
+    searches, held = get_sent_searches(current_user["id"])
+    try:
+        guesses = profile([s["query"] for s in searches])
+    except Exception as exc:
+        logger.error("Dossier failed: %s", exc)
+        raise HTTPException(status_code=503, detail="The local model could not read the searches. Check that Ollama is running.") from exc
+    return {"searches": searches, "held": held, "guesses": guesses}
+
+
+# ── Asking ───────────────────────────────────────────────────────────────────
+
+def _history(conversation_id: str, user_id: int) -> tuple[list, list[str]]:
+    """Recent exchanges as model messages, and the older questions as text."""
+    try:
+        prior = get_messages_by_conversation(conversation_id, user_id, last=GUARDED_TURNS)
+    except Exception as exc:
+        # Answering without context beats not answering.
+        logger.error("Failed to load conversation history: %s", exc)
+        return [], []
+    older, recent = prior[:-HISTORY_TURNS], prior[-HISTORY_TURNS:]
+    messages = [m for msg in recent for m in (HumanMessage(content=msg["query"]), AIMessage(content=msg["answer"]))]
+    return messages, [msg["query"] for msg in older]
+
+
+def _explain(exc: Exception) -> str:
+    """A message the user can act on, without internals."""
+    if isinstance(exc, (ConnectionError, httpx.ConnectError)):
+        return "The local model is not running. Start Ollama, then try again."
+    if getattr(exc, "status_code", None) == 404:  # ollama.ResponseError
+        return f"The model is not installed. Run: ollama pull {OLLAMA_MODEL}"
+    if "out of memory" in str(exc).lower():
+        return "The graphics card ran out of memory. Close other apps that use it, then try again."
+    return "The agent failed to answer. Please try again."
+
+
+# Sync (not async) on purpose: the agent and SQLite calls block,
 # so FastAPI runs this route in its threadpool instead of on the event loop.
 @app.post("/ask", response_model=QueryResponse, tags=["Agent"])
-def ask(
-    request: QueryRequest,
-    current_user: dict = Depends(get_current_user),
-) -> QueryResponse:
-    original_query = request.query
-    logger.info("POST /ask | query_len=%d", len(original_query))
+def ask(request: QueryRequest, current_user: dict = Depends(get_current_user)) -> QueryResponse:
+    logger.info("POST /ask | query_len=%d", len(request.query))
     conversation_id = request.conversation_id or str(uuid.uuid4())
 
-    if contains_profanity(original_query):
+    if contains_profanity(request.query):
         logger.info("POST /ask | blocked by profanity filter")
         return QueryResponse(answer=MODERATION_REPLY, source="moderation", conversation_id=conversation_id)
 
-    # One mapping for the whole context, so the same value gets the same
-    # placeholder in every turn and the LLM never sees raw PII.
-    pii_mapping: dict[str, str] = {}
-
-    # ── Context History (cap to 5 previous exchanges) ────────────────────────
-    history_messages = []
-    if request.conversation_id:
-        try:
-            prior_messages = get_messages_by_conversation(
-                request.conversation_id, user_id=current_user["id"]
-            )
-            for msg in prior_messages[-5:]:
-                prior_query, _ = anonymize(msg["query"], pii_mapping)
-                prior_answer, _ = anonymize(msg["answer"], pii_mapping)
-                history_messages.append(HumanMessage(content=prior_query))
-                history_messages.append(AIMessage(content=prior_answer))
-            logger.info("POST /ask | loaded %d prior exchanges", len(history_messages) // 2)
-        except Exception as e:
-            logger.error("Failed to load conversation history: %s", e)
-
-    # ── Anonymize PII before the query reaches the LLM ───────────────────────
-    anonymized_query, _ = anonymize(original_query, pii_mapping)
-    # Details masked in *this* question (the mapping also covers history).
-    masked_here = sum(1 for placeholder in pii_mapping if placeholder in anonymized_query)
-    model_query = anonymized_query if masked_here else None
-    if pii_mapping:
-        logger.info("POST /ask | PII anonymized | %d entities replaced", len(pii_mapping))
-
-    all_messages = history_messages + [HumanMessage(content=anonymized_query)]
+    messages, told = _history(request.conversation_id, current_user["id"]) if request.conversation_id else ([], [])
+    messages.append(HumanMessage(content=request.query))
 
     started = time.perf_counter()
     try:
-        result = run_agent_traced(all_messages)
-        answer, source, searches = result[:3]
-        sources = list(result[3]) if len(result) > 3 else []
+        result = run_agent_traced(messages, told)
     except Exception as exc:
         logger.error("Graph execution failed: %s", exc, exc_info=True)
-        raise HTTPException(status_code=500, detail="The agent failed to answer. Please try again.") from exc
-
+        raise HTTPException(status_code=500, detail=_explain(exc)) from exc
     seconds = round(time.perf_counter() - started, 1)
-
-    # ── Restore any PII placeholders in the agent's response ─────────────────
-    answer = deanonymize(answer, pii_mapping)
 
     try:
         save_conversation(
-            conversation_id, original_query, answer, source, user_id=current_user["id"],
-            searches=searches, masked=masked_here, seconds=seconds,
-            model_query=model_query, sources=sources,
+            conversation_id, request.query, result.answer, result.source, current_user["id"],
+            searches=result.searches, seconds=seconds,
+            sources=result.sources, held=result.held,
         )
-    except Exception as db_error:
-        logger.error("DB save failed: %s", db_error)
+    except Exception as exc:
+        logger.error("DB save failed: %s", exc)
 
-    logger.info("POST /ask | source=%s | answer length=%d", source, len(answer))
+    logger.info("POST /ask | source=%s | answer length=%d", result.source, len(result.answer))
     return QueryResponse(
-        answer=answer,
-        source=source,
+        answer=result.answer,
+        source=result.source,
         conversation_id=conversation_id,
-        searches=searches,
-        masked=masked_here,
+        searches=result.searches,
         seconds=seconds,
-        model_query=model_query,
-        sources=sources,
+        sources=result.sources,
+        held=result.held,
     )
