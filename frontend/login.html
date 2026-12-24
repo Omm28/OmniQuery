@@ -6,7 +6,7 @@
     <title>Sign in · OmniQuery</title>
     <meta name="description" content="Sign in to OmniQuery, a research assistant that runs on a local model." />
     <link rel="icon" type="image/svg+xml" href="/static/guilloche-rosette.svg" />
-    <link rel="stylesheet" href="/static/style.css?v=9" />
+    <link rel="stylesheet" href="/static/style.css" />
     <style>
       body { min-height: 100dvh; display: grid; place-items: center; background: var(--cover); padding: 2rem 1rem; }
       .datapage {
@@ -58,7 +58,7 @@
         <dl>
           <dt>Model</dt><dd><span id="modelName">llama3.1:8b</span>, running locally with Ollama</dd>
           <dt>Web</dt><dd>Searches Tavily only when a question needs recent facts</dd>
-          <dt>Privacy</dt><dd>Names, emails and phone numbers are masked with Microsoft Presidio before the model reads them</dd>
+          <dt>Privacy</dt><dd>Names, contact details, ID numbers and keys are filtered out of searches before they leave</dd>
           <dt>Leaves</dt><dd>Only the search query, and each one is stamped on the answer</dd>
         </dl>
         <div class="actions">
@@ -71,13 +71,9 @@
       </div>
       <div class="mrz-block" aria-hidden="true">
         <code>P&lt;OQOMNIQUERY&lt;&lt;<wbr>LOCAL&lt;RESEARCH&lt;ASSISTANT&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code>
-        <code>LLAMA3&lt;1&lt;8B&lt;&lt;<wbr>OLLAMA&lt;&lt;<wbr>PRESIDIO&lt;&lt;<wbr>TAVILY&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;</code>
+        <code>LLAMA3&lt;1&lt;8B&lt;&lt;<wbr>OLLAMA&lt;&lt;<wbr>BORDER&lt;CHECK&lt;&lt;<wbr>TAVILY&lt;&lt;&lt;&lt;</code>
       </div>
     </main>
-    <script>
-      fetch('/health').then(r => r.json()).then(h => {
-        if (h.model) document.getElementById('modelName').textContent = h.model;
-      }).catch(() => {});
-    </script>
+    <script src="/static/login.js"></script>
   </body>
 </html>

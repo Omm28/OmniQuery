@@ -7,7 +7,7 @@
     <meta name="description" content="A research assistant that runs on a local model and stamps every search that leaves your laptop." />
     <link rel="icon" type="image/svg+xml" href="/static/guilloche-rosette.svg" />
     <link rel="preload" href="/static/fonts/public-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="/static/style.css?v=9" />
+    <link rel="stylesheet" href="/static/style.css" />
   </head>
   <body>
     <div class="app" id="app">
@@ -20,6 +20,7 @@
         <button class="btn btn-paper" id="newChatBtn" type="button">
           New question <kbd>Ctrl K</kbd>
         </button>
+        <button class="btn btn-cover" id="dossierBtn" type="button">What your searches reveal</button>
 
         <nav class="history" aria-labelledby="historyHeading">
           <h2 id="historyHeading">Conversations</h2>
@@ -29,7 +30,7 @@
         <div class="holder" id="holder">
           <span class="avatar" id="userAvatar" aria-hidden="true"></span>
           <div><small>Holder</small><b id="userName">Signed in</b></div>
-          <a href="/auth/logout">Sign out</a>
+          <a href="/auth/logout" id="signOut">Sign out</a>
         </div>
       </aside>
 
@@ -48,9 +49,9 @@
               <div>
                 <h2>Ask anything. Only a search query ever leaves this laptop.</h2>
                 <ol>
-                  <li><span>Names, emails and phone numbers in your question are replaced with placeholders like <span class="tok">&lt;PERSON_1&gt;</span>.</span></li>
-                  <li><span>The local model reads that version and answers from what it knows, or decides to search the web.</span></li>
-                  <li><span>If a search runs, the exact query that went out is stamped on the answer.</span></li>
+                  <li><span>A model on this laptop reads your question and answers from what it knows, or decides to search the web.</span></li>
+                  <li><span>Before a search leaves, private details such as your <span class="tok">name</span> or <span class="tok">phone number</span> are taken out.</span></li>
+                  <li><span>The exact query that went out is stamped on the answer.</span></li>
                 </ol>
               </div>
               <div class="stamp-slot" aria-hidden="true">No exits yet</div>
@@ -65,7 +66,7 @@
           <div class="thread" id="thread" aria-live="polite"></div>
         </div>
 
-        <div class="compose">
+        <div class="compose" id="compose">
           <form id="askForm">
             <label class="visually-hidden" for="queryInput">Your question</label>
             <textarea id="queryInput" rows="1" maxlength="2000" placeholder="Ask a question"></textarea>
@@ -75,6 +76,6 @@
         </div>
       </main>
     </div>
-    <script src="/static/app.js?v=8"></script>
+    <script src="/static/app.js"></script>
   </body>
 </html>

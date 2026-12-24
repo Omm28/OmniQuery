@@ -1,6 +1,6 @@
 /* OmniQuery: passport pages.
    Cover navy for chrome, security paper for content, red ink only for what
-   crosses the border (search stamps) and masked personal details. */
+   crosses the border (search stamps) and private details held back at it. */
 
 @font-face {
   font-family: "Public Sans";
@@ -89,7 +89,6 @@ a:hover { color: var(--teal-2); }
   clip: rect(0 0 0 0); white-space: nowrap;
 }
 
-.mono { font-family: var(--mono); letter-spacing: 0.04em; }
 
 /* ── Buttons ────────────────────────────────────────────────────────────── */
 
@@ -106,6 +105,9 @@ a:hover { color: var(--teal-2); }
 .btn-paper { background: var(--page); color: var(--ink); width: 100%; justify-content: space-between; }
 .btn-paper:hover { background: #fff; }
 .btn-paper kbd { font: 400 12px var(--mono); color: var(--ink-2); }
+.btn-cover { width: 100%; background: transparent; justify-content: flex-start; margin-top: -0.75rem; color: var(--cover-text); border-color: var(--cover-line); }
+.btn-cover:hover { background: var(--cover-2); color: #fff; }
+.btn-cover[aria-current] { background: var(--cover-2); color: var(--gold); }
 .btn-quiet { background: transparent; color: var(--ink-2); border-color: var(--rule); }
 .btn-quiet:hover { color: var(--ink); border-color: var(--ink-2); }
 
@@ -206,9 +208,7 @@ a:hover { color: var(--teal-2); }
   background: var(--tint); border-radius: var(--radius);
   padding: 0.7rem 1rem; white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.q-read { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px dashed var(--tint-2); font-size: 14px; color: var(--ink-2); }
-.q-read span:first-child { display: block; font-size: 12px; font-weight: 600; color: var(--ink-3); }
-.q-read .tok { font-size: 12px; }
+.q-kept { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px dashed var(--tint-2); font-size: 14px; color: var(--ink-2); }
 
 /* sources the model read, under web answers */
 .sources { list-style: none; display: flex; flex-direction: column; gap: 0.3rem; margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--rule); font-size: 14px; }
@@ -220,7 +220,7 @@ a:hover { color: var(--teal-2); }
 .a { position: relative; max-width: var(--measure); }
 .a-body { overflow-wrap: anywhere; }
 .a-body > * + * { margin-top: 0.75rem; }
-.a-body h1, .a-body h2, .a-body h3 { font-size: 16px; font-weight: 700; margin-top: 1.25rem; }
+.a-body h2, .a-body h3, .a-body h4 { font-size: 16px; font-weight: 700; margin-top: 1.25rem; }
 .a-body ul, .a-body ol { padding-left: 1.35rem; }
 .a-body li + li { margin-top: 0.3rem; }
 .a-body strong { font-weight: 650; }
@@ -228,6 +228,10 @@ a:hover { color: var(--teal-2); }
 .a-body pre { background: var(--cover); color: var(--cover-text); padding: 1rem 1.1rem; border-radius: var(--radius); overflow-x: auto; }
 .a-body pre code { background: none; padding: 0; color: inherit; font-size: 13px; line-height: 1.6; }
 .a-body blockquote { background: var(--tint); padding: 0.6rem 0.9rem; border-radius: var(--radius); }
+.a-body .table { overflow-x: auto; }
+.a-body table { border-collapse: collapse; font-size: 14px; }
+.a-body th, .a-body td { text-align: left; vertical-align: top; padding: 0.4rem 1.25rem 0.4rem 0; border-bottom: 1px solid var(--rule); overflow-wrap: normal; }
+.a-body th { font-weight: 650; }
 .a-body hr { border: 0; border-top: 1px solid var(--rule); }
 
 .a-meta { display: flex; align-items: center; gap: 0.75rem; margin-top: 1rem; font: 400 12px var(--mono); color: var(--ink-2); letter-spacing: 0.03em; }
@@ -244,7 +248,7 @@ a:hover { color: var(--teal-2); }
 .mrz[data-typing]::after { content: ""; display: inline-block; width: 0.6em; height: 1em; vertical-align: -0.15em; background: var(--ink); animation: caret 0.7s steps(1) infinite; }
 @keyframes caret { 50% { opacity: 0; } }
 
-/* masked personal detail */
+/* a kind of private detail kept on this machine */
 .tok { font: 700 12px var(--mono); letter-spacing: 0.02em; margin-right: -0.02em; color: var(--red); background: var(--red-wash); padding: 0.05rem 0.2rem; border-radius: var(--radius); white-space: nowrap; }
 
 /* the exit stamp: only when something left the laptop */
@@ -269,6 +273,27 @@ a:hover { color: var(--teal-2); }
   from { opacity: 0; transform: rotate(var(--rot, -3deg)) scale(1.18); }
   to { opacity: 1; transform: rotate(var(--rot, -3deg)) scale(1); }
 }
+
+/* the dossier: each guess, then the searches that gave it away */
+.dossier { max-width: var(--measure); width: 100%; margin: 0 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 1.25rem; }
+.dossier h2 { font-size: 24px; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+.dossier > p { max-width: 38rem; color: var(--ink-2); }
+.dossier-result { width: 100%; }
+.dossier-result:empty { display: none; }
+.guesses { list-style: none; border-top: 1px solid var(--rule); }
+.guess { padding: 1.1rem 0 1.2rem; border-bottom: 1px solid var(--rule); }
+.guess h3 { font-size: 18px; line-height: 1.35; font-weight: 650; text-wrap: balance; }
+.guess-why { margin-top: 0.15rem; font-size: 13px; color: var(--ink-3); }
+.evidence { list-style: none; margin-top: 0.6rem; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.evidence li { font: 400 12px/1.5 var(--mono); color: var(--red); border: 1px dashed currentColor; border-radius: var(--radius); padding: 0.15rem 0.5rem; overflow-wrap: anywhere; }
+.dossier-result .mrz { margin-top: 1.25rem; }
+.never-left .tok { margin-right: 0; }
+.sent-list { width: 100%; }
+.sent-list summary { font-weight: 600; font-size: 14px; color: var(--teal); cursor: pointer; width: fit-content; }
+.sent-list ol { list-style: none; margin-top: 0.6rem; }
+.sent-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; padding: 0.4rem 0; border-top: 1px solid var(--rule); font: 400 12px/1.6 var(--mono); overflow-wrap: anywhere; }
+.sent-list time { color: var(--ink-3); }
+.dossier > .fine-print { font-size: 13px; color: var(--ink-3); }
 
 /* pending answer */
 .pending { display: flex; flex-direction: column; gap: 0.6rem; max-width: var(--measure); }

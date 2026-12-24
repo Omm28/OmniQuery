@@ -3,7 +3,6 @@
 // ── DOM ─────────────────────────────────────────────────────────────────────
 const $ = (id) => document.getElementById(id);
 const app = $('app');
-const cover = $('cover');
 const menuBtn = $('menuBtn');
 const historyList = $('historyList');
 const newChatBtn = $('newChatBtn');
@@ -12,6 +11,8 @@ const machineLine = $('machineLine');
 const scroller = $('scroll');
 const blank = $('blank');
 const thread = $('thread');
+const compose = $('compose');
+const dossierBtn = $('dossierBtn');
 const form = $('askForm');
 const input = $('queryInput');
 const sendBtn = $('sendBtn');
@@ -66,24 +67,46 @@ function scrollToEnd() {
 }
 
 // ── Markdown (safe subset) ──────────────────────────────────────────────────
-// Code blocks are lifted out before anything else, so nothing inside them is
-// treated as formatting (a*b*2 stays a*b*2, blank lines don't split them).
-// Everything is escaped first; only http(s)/mailto links become anchors.
+// Code blocks and inline code are lifted out before anything else, so nothing
+// inside them is treated as formatting (`**kwargs` stays `**kwargs`, and blank
+// lines don't split a block). Everything is escaped first. Only links to pages
+// the model really read become clickable: a hostile web page could otherwise
+// talk it into writing a link with private details in the address.
 
-function renderInline(text) {
+let readable = new Set();
+
+function formatInline(text) {
   return text
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])\*(?!\s)(.+?)(?<!\s)\*(?=[\s).,;:!?]|$)/g, '$1<em>$2</em>')
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (match, label, url) =>
-      /^(https?:|mailto:)/i.test(url)
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) =>
+      readable.has(url)
         ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`
-        : match);
+        : label === url ? url : `${label} (${url})`)
+    .replace(/(^|\s)(https?:\/\/[^\s<]*[^\s<.,;:!?)])/g, (match, before, url) =>
+      readable.has(url) ? `${before}<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>` : match);
 }
 
-function renderMarkdown(md) {
+function renderInline(text) {
+  const code = [];
+  const held = text.replace(/`([^`]+)`/g, (_, body) => {
+    code.push(`<code>${body}</code>`);
+    return `\u0001${code.length - 1}\u0001`;
+  });
+  return formatInline(held).replace(/\u0001(\d+)\u0001/g, (_, i) => code[Number(i)]);
+}
+
+const cells = (row) => row.trim().replace(/^\||\|$/g, '').split('|').map((c) => renderInline(c.trim()));
+
+function renderTable(lines) {
+  const row = (line, tag) => `<tr>${cells(line).map((c) => `<${tag}>${c}</${tag}>`).join('')}</tr>`;
+  return `<div class="table"><table><thead>${row(lines[0], 'th')}</thead><tbody>${lines.slice(2).map((l) => row(l, 'td')).join('')}</tbody></table></div>`;
+}
+
+function renderMarkdown(md, sources = []) {
   if (!md) return '';
+  readable = new Set(sources.filter((s) => /^https?:\/\//i.test(s.url)).map((s) => escapeHtml(s.url)));
   const blocks = [];
   let src = escapeHtml(md).replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) => {
     blocks.push(`<pre><code${lang ? ` class="lang-${lang}"` : ''}>${code.replace(/\n$/, '')}</code></pre>`);
@@ -98,6 +121,10 @@ function renderMarkdown(md) {
     if (code) { out.push(blocks[Number(code[1])]); continue; }
 
     const lines = block.split('\n');
+    if (lines[0].includes('|') && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(lines[1] || '')) {
+      out.push(renderTable(lines.filter((l) => l.includes('|'))));
+      continue;
+    }
     let html = '';
     let list = null; // 'ul' | 'ol'
     let para = [];
@@ -106,9 +133,10 @@ function renderMarkdown(md) {
 
     for (const line of lines) {
       let m;
-      if ((m = line.match(/^(#{1,3}) (.+)$/))) {
+      if ((m = line.match(/^(#{1,6}) (.+)$/))) {
         flushPara(); closeList();
-        html += `<h${m[1].length + 1}>${renderInline(m[2])}</h${m[1].length + 1}>`;
+        const h = `h${Math.min(m[1].length + 1, 4)}`;
+        html += `<${h}>${renderInline(m[2])}</${h}>`;
       } else if (/^-{3,}$/.test(line.trim())) {
         flushPara(); closeList(); html += '<hr>';
       } else if ((m = line.match(/^\s*[*\-+] (.+)$/))) {
@@ -133,11 +161,6 @@ function renderMarkdown(md) {
 
 // ── Passport marks ──────────────────────────────────────────────────────────
 
-// Escape text, then mark Presidio placeholders (<PERSON_1>) as masked tokens.
-function withTokens(text) {
-  return escapeHtml(text).replace(/&lt;([A-Z][A-Z_]*_\d+)&gt;/g, '<span class="tok">&lt;$1&gt;</span>');
-}
-
 // MRZ lines may only break between fields, after a "<<" separator.
 function setMrz(el, line) {
   el.innerHTML = escapeHtml(line).replace(/(&lt;&lt;)(?!&lt;)/g, '$1<wbr>');
@@ -151,7 +174,7 @@ function stampAngle(seed) {
 }
 
 // A 44-character machine-readable line, like the bottom of a passport page.
-function mrzLine({ source, searches, masked, date }) {
+function mrzLine({ source, searches, held, date }) {
   const parts = [];
   if (source === 'web_search') {
     const n = searches.length || 1;
@@ -162,25 +185,28 @@ function mrzLine({ source, searches, masked, date }) {
     parts.push('MEMORY');
   }
   parts.push(mrzDate(date));
-  if (masked) parts.push(`MASKED<${masked}`);
+  if (held.length) parts.push(`KEPT<${held.length}`);
   if (source !== 'web_search') parts.push('NOTHING<LEFT<THIS<LAPTOP');
   // Padded to a passport line's 44 characters; longer lines are kept whole.
   return parts.join('<<').toUpperCase().padEnd(44, '<');
 }
 
-function stampEl({ source, searches, date }) {
-  if (source !== 'web_search' && source !== 'moderation') return null;
+function stampEl({ source, searches, held, date }) {
+  // The model tried to search, but the border let nothing out.
+  const stopped = source === 'llm' && held.length > 0;
+  if (source === 'llm' && !stopped) return null;
   const el = document.createElement('div');
-  if (source === 'moderation') {
+  if (source === 'moderation' || stopped) {
     el.className = 'stamp blocked';
-    el.innerHTML = `<b>REFUSED <small>${shortDate(date)}</small></b>Blocked by the word filter. Nothing was sent.`;
+    const why = stopped ? 'Search stopped to protect private details.' : 'Blocked by the word filter.';
+    el.innerHTML = `<b>REFUSED <small>${shortDate(date)}</small></b>${why} Nothing was sent.`;
     return el;
   }
   el.className = 'stamp';
   el.setAttribute('role', 'note');
   el.style.setProperty('--rot', `${stampAngle(searches.join('|') + date.getTime())}deg`);
   const queries = searches.length
-    ? searches.map((s) => `<q>${withTokens(s)}</q>`).join('')
+    ? searches.map((s) => `<q>${escapeHtml(s)}</q>`).join('')
     : '<q>Query not recorded for this older answer</q>';
   el.setAttribute('aria-label', `Left this laptop: ${searches.join('; ') || 'a web search'}`);
   el.innerHTML = `<b>EXIT <small>${shortDate(date)} ${clockTime(date)}</small></b>Left this laptop${queries}Sent to Tavily web search`;
@@ -216,13 +242,19 @@ function addQuestion(text) {
   return el;
 }
 
-// Under a question: the version the model actually read, details masked.
-function showModelRead(qEl, modelQuery) {
-  if (!qEl || !modelQuery) return;
-  const read = document.createElement('p');
-  read.className = 'q-read';
-  read.innerHTML = `<span>The model read</span>${withTokens(modelQuery)}`;
-  qEl.appendChild(read);
+// Under a question: the kinds of private detail that stayed on this laptop.
+function showKept(qEl, held) {
+  if (!held || !held.length) return;
+  const kept = document.createElement('p');
+  kept.className = 'q-kept';
+  kept.append('Kept on this laptop ');
+  for (const kind of held) {
+    const tok = document.createElement('span');
+    tok.className = 'tok';
+    tok.textContent = kind;
+    kept.append(tok, ' ');
+  }
+  qEl.appendChild(kept);
 }
 
 function sourcesEl(sources) {
@@ -248,12 +280,12 @@ function sourcesEl(sources) {
   return list;
 }
 
-function addAnswer({ answer, source, searches = [], sources = [], masked = 0, seconds = null, timestamp = null, fresh = false }) {
+function addAnswer({ answer, source, searches = [], sources = [], held = [], seconds = null, timestamp = null, fresh = false }) {
   const date = timestamp ? parseTimestamp(timestamp) : new Date();
   const el = document.createElement('article');
   el.className = 'a';
 
-  const stamp = stampEl({ source, searches, date });
+  const stamp = stampEl({ source, searches, held, date });
   if (stamp) {
     if (fresh) stamp.classList.add('landing');
     el.appendChild(stamp);
@@ -261,7 +293,7 @@ function addAnswer({ answer, source, searches = [], sources = [], masked = 0, se
 
   const body = document.createElement('div');
   body.className = 'a-body';
-  body.innerHTML = renderMarkdown(answer);
+  body.innerHTML = renderMarkdown(answer, sources);
   el.appendChild(body);
 
   const links = sourcesEl(sources);
@@ -277,7 +309,7 @@ function addAnswer({ answer, source, searches = [], sources = [], masked = 0, se
   const mrz = document.createElement('code');
   mrz.className = 'mrz';
   mrz.setAttribute('aria-label', source === 'web_search' ? 'Answered with a web search' : source === 'moderation' ? 'Blocked by the word filter' : 'Answered from the model’s own knowledge');
-  const line = mrzLine({ source, searches, masked, date });
+  const line = mrzLine({ source, searches, held, date });
   el.appendChild(mrz);
   thread.appendChild(el);
   if (fresh) typeInto(mrz, line); else setMrz(mrz, line);
@@ -318,6 +350,8 @@ function addError(message, retryText) {
 function resetView() {
   viewToken++;
   thread.innerHTML = '';
+  compose.hidden = false;
+  dossierBtn.removeAttribute('aria-current');
 }
 
 // ── History ─────────────────────────────────────────────────────────────────
@@ -413,7 +447,7 @@ async function openConversation(id, title) {
     const data = await res.json();
     if (token !== viewToken) return;
     for (const msg of data) {
-      showModelRead(addQuestion(msg.query), msg.model_query);
+      showKept(addQuestion(msg.query), msg.held);
       addAnswer(msg);
     }
     scroller.scrollTop = scroller.scrollHeight;
@@ -428,6 +462,125 @@ function newConversation() {
   markActive();
   closeDrawer();
   input.focus();
+}
+
+// ── Dossier ─────────────────────────────────────────────────────────────────
+// What a search company could work out from the searches alone. The page shows
+// the evidence first; the model only reads it when asked.
+
+const SURENESS = { strong: 'Strong evidence', likely: 'Likely', weak: 'A hunch' };
+
+function make(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text != null) el.textContent = text;
+  return el;
+}
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function guessEl(g, searches) {
+  const li = make('li', 'guess');
+  li.append(make('h3', '', g.guess), make('p', 'guess-why', `${SURENESS[g.sureness]}, from ${plural(g.searches.length, 'search', 'searches')}`));
+  const why = make('ul', 'evidence');
+  for (const i of g.searches) why.append(make('li', '', searches[i].query));
+  li.append(why);
+  return li;
+}
+
+function sentListEl(searches) {
+  const box = make('details', 'sent-list');
+  box.append(make('summary', '', `All ${plural(searches.length, 'search', 'searches')} that left`));
+  const list = make('ol');
+  for (const s of [...searches].reverse()) {
+    const li = make('li', '', s.query);
+    const d = parseTimestamp(s.timestamp);
+    const time = make('time', '', shortDate(d));
+    time.dateTime = d.toISOString();
+    li.append(time);
+    list.append(li);
+  }
+  box.append(list);
+  return box;
+}
+
+function heldEl(held) {
+  const kinds = Object.entries(held);
+  if (!kinds.length) return null;
+  const p = make('p', 'never-left', 'Held back at the border: ');
+  for (const [kind, n] of kinds) p.append(make('span', 'tok', kind), n > 1 ? ` ${n} times ` : ' ');
+  return p;
+}
+
+async function showDossier() {
+  closeDrawer();
+  currentConversationId = null;
+  resetView();
+  const token = viewToken;
+  setTitle('What your searches reveal');
+  showBlank(false);
+  markActive();
+  compose.hidden = true;
+  dossierBtn.setAttribute('aria-current', 'page');
+
+  let data;
+  try {
+    const res = await apiFetch('/dossier');
+    if (!res.ok) throw new Error();
+    data = await res.json();
+  } catch {
+    if (token === viewToken) addError('Your searches could not be loaded. Reload the page to try again.');
+    return;
+  }
+  if (token !== viewToken) return;
+
+  const page = make('article', 'dossier');
+  thread.append(page);
+  const n = data.searches.length;
+  if (!n) {
+    page.append(make('h2', '', 'Nothing has left this laptop, so there is nothing to read.'),
+      make('p', '', 'Once a question needs a web search, come back to see what that search says about you.'));
+    return;
+  }
+
+  const intro = make('p', '', `Your name may be hidden, but your searches still add up. The model on this laptop will play the snoop: it gets the ${plural(n, 'search', 'searches')} that left, and nothing else.`);
+  const start = make('button', 'btn btn-primary', 'Profile me');
+  start.type = 'button';
+  const result = make('div', 'dossier-result');
+  result.setAttribute('aria-live', 'polite');
+  page.append(make('h2', '', 'What could a search company work out about you?'), intro, start, result);
+  const held = heldEl(data.held);
+  if (held) page.append(held);
+  page.append(sentListEl(data.searches),
+    make('p', 'fine-print', 'Guesses can be wrong. They are made on this laptop and never saved. Deleting a conversation removes its searches from this page, but the search company has already received them.'));
+
+  start.addEventListener('click', async () => {
+    start.disabled = true;
+    start.textContent = 'Reading your searches…';
+    result.replaceChildren();
+    try {
+      const res = await apiFetch('/dossier', { method: 'POST' });
+      if (token !== viewToken) return;
+      const found = await res.json();
+      if (!res.ok) throw new Error(found.detail);
+      start.remove();
+      if (!found.guesses.length) {
+        result.append(make('p', '', 'The snoop came up empty. These searches say very little about you.'));
+        return;
+      }
+      const list = make('ol', 'guesses');
+      for (const g of found.guesses) list.append(guessEl(g, found.searches));
+      const mrz = make('code', 'mrz');
+      mrz.setAttribute('aria-hidden', 'true');
+      result.append(list, mrz);
+      typeInto(mrz, ['DOSSIER', plural(n, 'SEARCH', 'SEARCHES').replace(' ', '<'), plural(found.guesses.length, 'GUESS', 'GUESSES').replace(' ', '<'), mrzDate(new Date())].join('<<').padEnd(44, '<'));
+    } catch (err) {
+      if (token !== viewToken) return;
+      start.disabled = false;
+      start.textContent = 'Try again';
+      result.append(make('p', 'error', err.message || 'The model could not read the searches.'));
+    }
+  });
 }
 
 // ── Asking ──────────────────────────────────────────────────────────────────
@@ -478,7 +631,7 @@ async function send(text) {
 
     removePending();
     if (!currentConversationId) currentConversationId = data.conversation_id;
-    showModelRead(qEl, data.model_query);
+    showKept(qEl, data.held);
     addAnswer({ ...data, fresh: true });
     scrollToEnd();
   } catch (err) {
@@ -510,6 +663,7 @@ for (const btn of $('examples').querySelectorAll('button')) {
 }
 
 newChatBtn.addEventListener('click', newConversation);
+dossierBtn.addEventListener('click', showDossier);
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
@@ -538,13 +692,9 @@ async function boot() {
     const res = await apiFetch('/auth/me');
     const user = await res.json();
     $('userName').textContent = user.name || user.login;
-    const avatar = $('userAvatar');
-    avatar.textContent = (user.name || user.login || '?').trim().charAt(0).toUpperCase();
-    if (user.avatar_url && /^https:\/\//.test(user.avatar_url)) {
-      const img = new Image();
-      img.onload = () => { avatar.textContent = ''; avatar.style.backgroundImage = `url("${encodeURI(user.avatar_url)}")`; };
-      img.src = user.avatar_url;
-    }
+    // An initial, not the GitHub picture: loading that would tell GitHub on every visit.
+    $('userAvatar').textContent = (user.name || user.login || '?').trim().charAt(0).toUpperCase();
+    $('signOut').hidden = user.local;
   } catch { return; }
 
   fetch('/health').then((r) => r.json()).then((h) => {
