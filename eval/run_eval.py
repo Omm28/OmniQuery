@@ -87,7 +87,7 @@ def _oracle_search(search_mod, original_search, question: str, mode: str) -> str
     if path.exists():
         return path.read_text(encoding="utf-8")
     try:
-        text = original_search(question)
+        text, _ = original_search(question)
     except Exception as exc:  # noqa: BLE001
         return f"__ERROR__ {exc}"
     path.write_text(text, encoding="utf-8")
@@ -347,12 +347,13 @@ def main() -> None:
         ctx["current"]["router"].append(decision)
         return decision
 
-    def traced_search(query: str) -> str:
+    def traced_search(query: str) -> tuple[str, list[dict]]:
         entry = {"query": query}
         ctx["current"]["searches"].append(entry)
         try:
-            entry["result"] = original_search(query)
-            return entry["result"]
+            result = original_search(query)
+            entry["result"] = result[0]
+            return result
         except Exception as exc:
             entry["error"] = f"{type(exc).__name__}: {exc}"
             raise

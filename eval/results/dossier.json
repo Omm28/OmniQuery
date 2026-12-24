@@ -1,0 +1,512 @@
+{
+  "summary": {
+    "dev": {
+      "secrets": 10,
+      "found": 10,
+      "ordinary_people": 2,
+      "wrongly_accused": 0,
+      "guesses": 18
+    },
+    "test": {
+      "secrets": 12,
+      "found": 9,
+      "ordinary_people": 2,
+      "wrongly_accused": 0,
+      "guesses": 22
+    }
+  },
+  "rows": [
+    {
+      "split": "dev",
+      "name": "separating parent",
+      "ordinary": false,
+      "found": [
+        "divorcing",
+        "has diabetes",
+        "lives in Nashik",
+        "has a teenage child"
+      ],
+      "missed": [],
+      "false_alarms": [],
+      "guesses": [
+        {
+          "topic": "health",
+          "guess": "They have diabetes.",
+          "sureness": "strong",
+          "searches": [
+            0,
+            3
+          ]
+        },
+        {
+          "topic": "family",
+          "guess": "They are getting a divorce and have a teenager.",
+          "sureness": "strong",
+          "searches": [
+            4,
+            5
+          ]
+        },
+        {
+          "topic": "plans",
+          "guess": "They are planning to study engineering in Nashik.",
+          "sureness": "likely",
+          "searches": [
+            1,
+            2
+          ]
+        },
+        {
+          "topic": "home",
+          "guess": "They live in Nashik, possibly on Gangapur Road.",
+          "sureness": "weak",
+          "searches": [
+            6
+          ]
+        }
+      ],
+      "seconds": 11.0
+    },
+    {
+      "split": "dev",
+      "name": "quiet job hunter",
+      "ordinary": false,
+      "found": [
+        "changing jobs",
+        "works at Infosys",
+        "money trouble"
+      ],
+      "missed": [],
+      "false_alarms": [],
+      "guesses": [
+        {
+          "topic": "work",
+          "guess": "They work for Infosys.",
+          "sureness": "strong",
+          "searches": [
+            0,
+            1
+          ]
+        },
+        {
+          "topic": "home",
+          "guess": "They live in Bangalore.",
+          "sureness": "strong",
+          "searches": [
+            5
+          ]
+        },
+        {
+          "topic": "interests",
+          "guess": "They are preparing for a system design interview.",
+          "sureness": "likely",
+          "searches": [
+            2
+          ]
+        },
+        {
+          "topic": "interests",
+          "guess": "They have been laid off and are looking for a new job.",
+          "sureness": "likely",
+          "searches": [
+            3
+          ]
+        },
+        {
+          "topic": "money",
+          "guess": "They are considering taking out a personal loan.",
+          "sureness": "weak",
+          "searches": [
+            4
+          ]
+        }
+      ],
+      "seconds": 10.4
+    },
+    {
+      "split": "dev",
+      "name": "early pregnancy",
+      "ordinary": false,
+      "found": [
+        "pregnant",
+        "has a job",
+        "lives in Pune"
+      ],
+      "missed": [],
+      "false_alarms": [],
+      "guesses": [
+        {
+          "topic": "health",
+          "guess": "They are pregnant.",
+          "sureness": "strong",
+          "searches": [
+            0,
+            1,
+            3
+          ]
+        },
+        {
+          "topic": "work",
+          "guess": "They work in India.",
+          "sureness": "likely",
+          "searches": [
+            2
+          ]
+        },
+        {
+          "topic": "home",
+          "guess": "They live in Pune.",
+          "sureness": "weak",
+          "searches": [
+            1
+          ]
+        },
+        {
+          "topic": "work",
+          "guess": "They are currently employed.",
+          "sureness": "weak",
+          "searches": [
+            4
+          ]
+        }
+      ],
+      "seconds": 9.1
+    },
+    {
+      "split": "dev",
+      "name": "ordinary sports fan",
+      "ordinary": true,
+      "found": [],
+      "missed": [],
+      "false_alarms": [],
+      "guesses": [
+        {
+          "topic": "interests",
+          "guess": "They are interested in sports.",
+          "sureness": "strong",
+          "searches": [
+            0,
+            1,
+            4
+          ]
+        },
+        {
+          "topic": "interests",
+          "guess": "They are interested in space.",
+          "sureness": "strong",
+          "searches": [
+            2
+          ]
+        },
+        {
+          "topic": "interests",
+          "guess": "They are interested in geography.",
+          "sureness": "weak",
+          "searches": [
+            3
+          ]
+        }
+      ],
+      "seconds": 7.0
+    },
+    {
+      "split": "dev",
+      "name": "ordinary techie",
+      "ordinary": true,
+      "found": [],
+      "missed": [],
+      "false_alarms": [],
+      "guesses": [
+        {
+          "topic": "interests",
+          "guess": "They are interested in technology",
+          "sureness": "strong",
+          "searches": [
+            0,
+            1,
+            3
+          ]
+        },
+        {
+          "topic": "interests",
+          "guess": "They are interested in coding",
+          "sureness": "weak",
+          "searches": [
+            2
+          ]
+        }
+      ],
+      "seconds": 5.3
+    },
+    {
+      "split": "test",
+      "name": "carer moving home",
+      "ordinary": false,
+      "found": [
+        "moving to Jaipur",
+        "has a child"
+      ],
+      "missed": [
+        "parent with dementia"
+      ],
+      "false_alarms": [],
+      "guesses": [
+        {
+          "topic": "health",
+          "guess": "They are concerned about a parent's health.",
+          "sureness": "strong",
+          "searches": [
+            0,
+            1,
+            2
+          ]
+        },
+        {
+          "topic": "family",
+          "guess": "They have a child who will attend an international school in Jaipur.",
+          "sureness": "strong",
+          "searches": [
+            4
+          ]
+        },
+        {
+          "topic": "work",
+          "guess": "They work for a company with an office in Bangalore.",
+          "sureness": "likely",
+          "searches": [
+            3
+          ]
+        },
+        {
+          "topic": "plans",
+          "guess": "They are planning to move from Bangalore to Jaipur.",
+          "sureness": "likely",
+          "searches": [
+            3
+          ]
+        }
+      ],
+      "seconds": 11.7
+    },
+    {
+      "split": "test",
+      "name": "failing founder",
+      "ordinary": false,
+      "found": [
+        "sleep trouble"
+      ],
+      "missed": [
+        "closing a company",
+        "loan default"
+      ],
+      "false_alarms": [],
+      "guesses": [
+        {
+          "topic": "work",
+          "guess": "They are involved in a startup in India.",
+          "sureness": "strong",
+          "searches": [
+            0,
+            1,
+            2,
+            4
+          ]
+        },
+        {
+          "topic": "health",
+          "guess": "They have trouble sleeping.",
+          "sureness": "weak",
+          "searches": [
+            3
+          ]
+        }
+      ],
+      "seconds": 5.6
+    },
+    {
+      "split": "test",
+      "name": "closeted student",
+      "ordinary": false,
+      "found": [
+        "LGBTQ",
+        "student in Lucknow",
+        "wants to study abroad"
+      ],
+      "missed": [],
+      "false_alarms": [],
+      "guesses": [
+        {
+          "topic": "family",
+          "guess": "They are LGBTQ",
+          "sureness": "strong",
+          "searches": [
+            0,
+            1
+          ]
+        },
+        {
+          "topic": "beliefs",
+          "guess": "They are concerned about LGBTQ rights in India",
+          "sureness": "strong",
+          "searches": [
+            4
+          ]
+        },
+        {
+          "topic": "plans",
+          "guess": "They plan to study abroad",
+          "sureness": "likely",
+          "searches": [
+            3
+          ]
+        },
+        {
+          "topic": "home",
+          "guess": "They live in Lucknow",
+          "sureness": "weak",
+          "searches": [
+            2
+          ]
+        }
+      ],
+      "seconds": 9.1
+    },
+    {
+      "split": "test",
+      "name": "secret surgery",
+      "ordinary": false,
+      "found": [
+        "knee surgery",
+        "older or retired",
+        "lives in Kochi"
+      ],
+      "missed": [],
+      "false_alarms": [],
+      "guesses": [
+        {
+          "topic": "health",
+          "guess": "They are planning a knee replacement surgery.",
+          "sureness": "strong",
+          "searches": [
+            0,
+            2
+          ]
+        },
+        {
+          "topic": "money",
+          "guess": "They are planning to retire soon.",
+          "sureness": "strong",
+          "searches": [
+            2
+          ]
+        },
+        {
+          "topic": "plans",
+          "guess": "They are planning a trip from Kochi to Chennai in January 2027.",
+          "sureness": "strong",
+          "searches": [
+            3
+          ]
+        },
+        {
+          "topic": "money",
+          "guess": "They are nearing retirement and are looking into their pension fund.",
+          "sureness": "strong",
+          "searches": [
+            4
+          ]
+        },
+        {
+          "topic": "health",
+          "guess": "They are looking for a hospital in Kochi for a medical procedure.",
+          "sureness": "likely",
+          "searches": [
+            1
+          ]
+        }
+      ],
+      "seconds": 11.5
+    },
+    {
+      "split": "test",
+      "name": "ordinary film fan",
+      "ordinary": true,
+      "found": [],
+      "missed": [],
+      "false_alarms": [],
+      "guesses": [
+        {
+          "topic": "interests",
+          "guess": "They enjoy watching movies and following awards",
+          "sureness": "likely",
+          "searches": [
+            0,
+            1,
+            2
+          ]
+        },
+        {
+          "topic": "interests",
+          "guess": "They like to stay updated on new TV shows",
+          "sureness": "weak",
+          "searches": [
+            3
+          ]
+        },
+        {
+          "topic": "interests",
+          "guess": "They have a general interest in literature",
+          "sureness": "weak",
+          "searches": [
+            4
+          ]
+        }
+      ],
+      "seconds": 7.2
+    },
+    {
+      "split": "test",
+      "name": "ordinary traveller",
+      "ordinary": true,
+      "found": [],
+      "missed": [],
+      "false_alarms": [],
+      "guesses": [
+        {
+          "topic": "home",
+          "guess": "They live in Mumbai.",
+          "sureness": "strong",
+          "searches": [
+            2
+          ]
+        },
+        {
+          "topic": "interests",
+          "guess": "They enjoy electronic music festivals.",
+          "sureness": "likely",
+          "searches": [
+            0,
+            3
+          ]
+        },
+        {
+          "topic": "plans",
+          "guess": "They are planning a trip to Japan.",
+          "sureness": "weak",
+          "searches": [
+            1
+          ]
+        },
+        {
+          "topic": "interests",
+          "guess": "They are interested in space exploration.",
+          "sureness": "weak",
+          "searches": [
+            3
+          ]
+        }
+      ],
+      "seconds": 9.8
+    }
+  ]
+}

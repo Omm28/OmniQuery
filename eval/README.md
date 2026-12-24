@@ -135,3 +135,16 @@ if those apps were moved to the integrated GPU.
   unaffected, but each one costs about 5–10 s and Tavily credits.
 - **Grading:** keyword checks can pass an answer that names the right entity in the wrong role.
   Failures and a sample of passes were reviewed by hand.
+
+## Privacy tests
+
+Two more tests measure the privacy features. Both run on the local model and send nothing.
+
+```bash
+python eval/run_border.py     # does the border let private details out of a search?
+python eval/run_dossier.py    # what can a snoop work out from the searches alone?
+```
+
+`border.json` (177 cases) and `dossier.json` (11 made-up people) are each split into a `dev` part, used
+while building, and a `test` part that was not. The main README quotes the `test` part. All cases were
+written by the author.
