@@ -4,6 +4,11 @@
 
 [![tests](https://github.com/Omm28/OmniQuery/actions/workflows/tests.yml/badge.svg)](https://github.com/Omm28/OmniQuery/actions/workflows/tests.yml)
 
+<p align="center">
+  <a href="https://cdn.jsdelivr.net/gh/Omm28/OmniQuery@6e73ea6/assets/omniquery-ad.mp4"><img src="./assets/omniquery-ad.gif" alt="A question is typed: My name is Bruce Wayne and I live at 42 MG Road, Bangalore 560001. Any music festivals nearby this month? The name, street and postcode are blacked out. At the border between the laptop and the web they are turned back, and only the search, music festivals near Bangalore December 2026, gets out and is stamped EXIT." width="100%"></a>
+  <br><sub><a href="https://cdn.jsdelivr.net/gh/Omm28/OmniQuery@6e73ea6/assets/omniquery-ad.mp4">Watch the whole film</a> (39 s, with sound) · <a href="./assets/ad">how it was made</a></sub>
+</p>
+
 The model runs on your own computer, so it can read your question as you typed it. The only thing that ever leaves is a web search, and each one is inspected first: private details come out, and what went is stamped on the answer. Then OmniQuery turns on itself and tells you what those searches still give away.
 
 ![A conversation in OmniQuery: the question contains a name and street address, a line shows both were kept on the laptop, and a red EXIT stamp shows the search that left, with only the city in it](./assets/conversation.png)
