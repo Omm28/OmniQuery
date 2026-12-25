@@ -20,7 +20,7 @@ def test_public_facts_pass_untouched(query):
 
 @pytest.mark.parametrize("private, kind", [
     ("a@x.com", "email address"),
-    ("priya dot shah at gmail dot com", "email address"),
+    ("bruce dot wayne at gmail dot com", "email address"),
     ("+91 98765 43210", "phone number"),
     ("4111 1111 1111 1111", "card number"),
     ("2345 6789 0124", "ID number"),
@@ -135,14 +135,14 @@ def test_details_the_model_no_longer_sees_are_still_held(monkeypatch):
 
 @pytest.mark.parametrize("told, query, sent", [
     ("My name is José Müller", "Jose Muller concerts", "concerts"),
-    ("My name is Priya Shah", "P\u200briya+Shah visa rules", "visa rules"),
-    ("My name is Priya Shah", "Shah, Priya visa rules", "visa rules"),
-    ("मेरा नाम प्रिया शाह है", "प्रिया शाह आज की खबर", "आज की खबर"),
+    ("My name is Bruce Wayne", "B\u200bruce+Wayne visa rules", "visa rules"),
+    ("My name is Bruce Wayne", "Wayne, Bruce visa rules", "visa rules"),
+    ("मेरा नाम ब्रूस वेन है", "ब्रूस वेन आज की खबर", "आज की खबर"),
     ("Mera naam Rahul Verma hai", "Rahul Verma mausam", "mausam"),
     ("Neha here. Phones?", "Neha best phones", "best phones"),
-    ("Signed, Priya Shah", "notice period Priya Shah", "notice period"),
+    ("Signed, Bruce Wayne", "notice period Bruce Wayne", "notice period"),
     ("I live at 42 MG Road, Pune 411001", "pizza near MG Road 42 Pune", "pizza near Pune"),
-    ("my UPI is priya@okhdfcbank", "priya@okhdfcbank safe", "safe"),
+    ("my UPI is bruce@okhdfcbank", "bruce@okhdfcbank safe", "safe"),
 ])
 def test_disguises_do_not_help(told, query, sent):
     assert inspect(query, [told]).sent == sent
@@ -170,7 +170,7 @@ def test_a_refusal_over_private_details_is_retried_without_them(monkeypatch, que
 
 
 @pytest.mark.parametrize("told, private", [
-    ("OTP is 482913, why did HDFC send it?", "482913"), ("I'm in room 1412, events nearby?", "1412"), ("i'm priya btw. weather?", "priya"),
+    ("OTP is 482913, why did HDFC send it?", "482913"), ("I'm in room 1412, events nearby?", "1412"), ("i'm bruce btw. weather?", "bruce"),
     ("Login is a@b.in, password Winter#2025. Is it down?", "Winter#2025"), ("Hey, Tanvi Deshpande this side. Wipro news?", "Tanvi"),
 ])
 def test_details_found_by_attacking_it(told, private):

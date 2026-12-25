@@ -17,7 +17,7 @@ Most "chat with search" apps send everything you type to someone else's servers.
 A real example, from the screenshot above:
 
 ```
-You type:    My name is Priya Shah and I live at 42 MG Road, Bangalore 560001.
+You type:    My name is Bruce Wayne and I live at 42 MG Road, Bangalore 560001.
              Any music festivals nearby this month?
 Search sent: music festivals near Bangalore December 2026
 Kept here:   name, address
@@ -81,7 +81,7 @@ When an answer used the web, it carries a red **EXIT** stamp with the exact quer
 
 <img src="./assets/mobile.png" alt="The same conversation on a phone" width="300" align="right" />
 
-The design borrows from a passport, because that's what a privacy boundary is: the conversation stays on the inside pages, and anything that crosses the border gets stamped. A navy cover holds your history, the pages are security paper, and red ink appears only for what left the machine and for what was held back. Each answer ends in a machine-readable line like the bottom of a passport page, recording what happened: `WEB<<1<SEARCH<<24DEC2026<<KEPT<2`.
+The design borrows from a passport, because that's what a privacy boundary is: the conversation stays on the inside pages, and anything that crosses the border gets stamped. A navy cover holds your history, the pages are security paper, and red ink appears only for what left the machine and for what was held back. Each answer ends in a machine-readable line like the bottom of a passport page, recording what happened: `WEB<<1<SEARCH<<25DEC2026<<KEPT<2`.
 
 The design system is written up in [DESIGN.md](DESIGN.md). The interface is plain HTML, CSS and JavaScript, with no build step, self-hosted fonts and no third-party scripts.
 
@@ -157,7 +157,7 @@ Only the public GitHub profile is read. The app never asks for your email addres
 There is also a terminal client behind the same border. `--verbose` prints what was sent and what was held back:
 
 ```bash
-python cli.py "I'm Priya Shah. Who won the most recent F1 race?" --verbose
+python cli.py "I'm Bruce Wayne. Who won the most recent F1 race?" --verbose
 ```
 
 ### Tests

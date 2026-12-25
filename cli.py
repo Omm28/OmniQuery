@@ -6,7 +6,7 @@ Ask OmniQuery a question from the terminal.
 Usage
 -----
   python cli.py "What is the capital of France?"
-  python cli.py "I'm Priya Shah. Who won the most recent F1 race?" --verbose
+  python cli.py "I'm Bruce Wayne. Who won the most recent F1 race?" --verbose
 
 The CLI runs the same agent as POST /ask, behind the same border: private
 details are kept out of every web search. Nothing is saved to the database.

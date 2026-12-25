@@ -200,7 +200,7 @@ def _is_public(kind: str, value: str, text: str) -> bool:
             return True
         if re.search(rf"\b(?:an?|favou?rite(?:\s+\w+){{1,3}}|hero|idol|(?:book|film|movie|song|album|novel|show)s? by)\s+{v}\b", text, _I):  # "a Python developer"
             return True
-        # "I love Taylor Swift", but "I love Priya" stays private.
+        # "I love Taylor Swift", but "I love Bruce" stays private.
         if " " in value and re.search(rf"\b(?:love|like|adore|follow|fan of|watch(?:ing)?|listen(?:ing)? to)\s+{v}\b", text, _I):
             return True
         # "TRAI" is an acronym, not a person. "visa for Thailand" is a place.
@@ -254,7 +254,7 @@ _BUILDING = re.compile(r"\b(?:tower|apartment|residenc|height|enclave|societ|com
 def _remove(query: str, kind: str, value: str) -> str:
     """Take *value* out of *query*, also when the model reworded it."""
     def cut(q: str, piece: str) -> str:
-        # "+" and "_" join words in links: "Priya+Shah".
+        # "+" and "_" join words in links: "Bruce+Wayne".
         flexible = r"[\s,+_-]*".join(re.escape(w) for w in re.split(r"[\s,-]+", piece) if w)
         return _cut(rf"(?<![^\W_]){flexible}(?![^\W_])", q) if flexible else q
 
