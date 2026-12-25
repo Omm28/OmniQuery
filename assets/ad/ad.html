@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>OmniQuery: the film</title>
+<!-- Open in a browser to play it (no sound). render.js draws it frame by frame with seek(t). -->
+<style>
+  @font-face { font-family: Sans; src: url(../../frontend/static/fonts/public-sans-latin.woff2); font-weight: 100 900; }
+  @font-face { font-family: Mono; src: url(../../frontend/static/fonts/b612-mono-400-latin.woff2); font-weight: 400; }
+  @font-face { font-family: Mono; src: url(../../frontend/static/fonts/b612-mono-700-latin.woff2); font-weight: 700; }
+  :root { --ink: #0f1720; --ink2: #4a5560; --page: #f3f1ea; --tint: #e4ece6; --cover: #1d2a44; --gold: #c9a95c; --teal: #2f6b5c; --red: #9d2a3c; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { background: var(--page); overflow: hidden; }
+  #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: var(--page); color: var(--ink); font: 700 100px/1.08 Sans, sans-serif; letter-spacing: -.03em; }
+  .scene, .fill { position: absolute; inset: 0; } .scene { visibility: hidden; }
+  .abs { position: absolute; } .center { left: 0; right: 0; text-align: center; }
+  .mono { font-family: Mono, monospace; font-weight: 400; letter-spacing: 0; }
+  .red { color: var(--red); } .teal { color: var(--teal); }
+  .small { font-size: 32px; font-weight: 500; letter-spacing: -.005em; line-height: 1.4; color: var(--ink2); }
+  .w { display: inline-block; overflow: hidden; vertical-align: top; padding: .08em .05em .22em; margin: -.08em -.05em -.22em; } .w > i { display: inline-block; font-style: normal; will-change: transform; }
+  .band { position: absolute; top: 0; right: 40px; width: 120px; height: 1080px; background: url(../../frontend/static/guilloche-band.svg) repeat-y right top; }
+  .bar { position: relative; white-space: nowrap; } .bar > b { position: absolute; inset: .06em -.1em -.02em; background: var(--ink); border-radius: 6px; transform-origin: 0 50%; transform: scaleX(0); }
+  .win { background: var(--page); border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 1.5px #0f172018, 0 50px 110px -30px #0f172055; }
+  .cam { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; transform-origin: 0 0; } .cam img { width: 1280px; height: 800px; display: block; }
+  .chip { height: 104px; line-height: 100px; padding: 0 34px; border-radius: 8px; font-size: 38px; white-space: nowrap; border: 2px solid var(--ink); background: #fff; }
+  .stamp { color: var(--red); border: 7px solid; border-radius: 20px; box-shadow: inset 0 0 0 9px var(--tint), inset 0 0 0 12px var(--red); padding: 34px 44px 36px; width: 830px; font: 400 38px/1.4 Mono; letter-spacing: .04em; mask-size: 640px 640px;
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -3 2.45'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  .stamp .top { display: flex; justify-content: space-between; align-items: baseline; } .stamp .top b { font-size: 76px; letter-spacing: .12em; line-height: 1.15; }
+  .stamp .q { border-block: 3px dashed; margin: 18px 0; padding: 16px 0; letter-spacing: 0; }
+  .rose { filter: brightness(0) invert(73%) sepia(32%) saturate(640%) hue-rotate(4deg) brightness(92%); }
+  #grid { display: grid; grid-template-columns: repeat(8, 176px); gap: 24px; } #grid div { height: 176px; border-radius: 10px; display: grid; place-items: center; font: 700 34px Mono; letter-spacing: .06em; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="scene" id="a"><div class="band"></div>
+    <div class="abs split" id="a1" style="left:160px;top:340px;font-size:156px">You tell AI everything.</div>
+    <div class="abs split red" id="a2" style="left:160px;top:545px;font-size:156px">Where does it go?</div>
+  </div>
+
+  <div class="scene" id="b"><div class="band"></div>
+    <div class="abs" id="ask" style="left:160px;top:250px;width:1500px;font-size:92px;line-height:1.3;font-weight:600"></div>
+    <div class="abs split teal" id="b2" style="left:160px;top:810px;font-size:92px">Some of that should stay home.</div>
+  </div>
+
+  <div class="scene" id="c"><div class="fill" id="wipe" style="background:var(--cover)"></div>
+    <img class="abs rose" id="rose" src="../../frontend/static/guilloche-rosette.svg" style="left:660px;top:60px;width:600px;height:600px">
+    <div class="abs center split" id="c1" style="top:640px;font-size:190px;color:#fff;letter-spacing:-.04em">OmniQuery</div>
+    <div class="abs center split" id="c2" style="top:880px;font-size:66px;font-weight:600;color:var(--gold);letter-spacing:-.02em">An AI that runs on your own laptop.</div>
+  </div>
+
+  <div class="scene" id="d">
+    <div class="abs" id="web" style="left:1010px;top:0;width:910px;height:1080px;background:var(--tint)"></div>
+    <div class="abs" id="line" style="left:1006px;top:0;width:8px;height:1080px;background:repeating-linear-gradient(var(--red) 0 34px,transparent 34px 58px)"></div>
+    <div class="abs small" id="d3" style="left:120px;top:84px;font-size:40px;font-weight:600">This laptop</div>
+    <div class="abs small" id="d4" style="left:1070px;top:84px;font-size:40px;font-weight:600">The web</div>
+    <div class="abs split" id="d1" style="left:120px;top:190px;width:860px;font-size:112px">Only the search gets out.</div>
+    <div class="abs chip mono" id="k1" style="left:120px;top:630px">Bruce Wayne</div>
+    <div class="abs chip mono" id="k2" style="left:120px;top:765px">42 MG Road, 560001</div>
+    <div class="abs small" id="d5" style="left:120px;top:905px;font-size:40px;font-weight:600;color:var(--red)">Kept here: name, address</div>
+    <div class="abs chip mono" id="q" style="left:1040px;top:480px;font-size:27px;padding:0 20px">music festivals near Bangalore December 2026</div>
+    <div class="abs stamp" id="st" style="left:1050px;top:320px"><div class="top"><b>EXIT</b><span>25 DEC</span></div>LEFT THIS LAPTOP<div class="q">music festivals near<br>Bangalore December 2026</div>SENT TO TAVILY WEB SEARCH</div>
+  </div>
+
+  <div class="scene" id="e"><div class="fill" style="background:var(--tint)"></div>
+    <div class="abs win" id="ew" style="left:690px;top:120px;width:1344px;height:840px"><div class="cam" id="ec"><img src="shots/conversation.jpg"></div></div>
+    <div class="abs split" id="e1" style="left:110px;top:330px;width:560px;font-size:80px">You see every search it sent.</div>
+  </div>
+
+  <div class="scene" id="f"><div class="fill" style="background:var(--cover)"></div>
+    <div class="abs split" id="f1" style="left:160px;top:340px;font-size:156px;color:#fff">Searches still</div>
+    <div class="abs split" id="f2" style="left:160px;top:530px;font-size:156px;color:var(--gold)">add up.</div>
+    <div class="abs win" id="fw" style="left:690px;top:90px;width:1344px;height:900px"><div class="cam" id="fc"><img src="shots/dossier.jpg"></div></div>
+    <div class="abs split" id="f3" style="left:110px;top:260px;width:560px;font-size:92px;color:#fff">So it plays the snoop.</div>
+    <div class="abs split" id="f4" style="left:110px;top:590px;width:540px;font-size:54px;line-height:1.2;font-weight:600;color:var(--gold);letter-spacing:-.02em">It shows what a stranger could work out about you.</div>
+    <div class="abs small" id="f5" style="left:110px;top:920px;width:540px;font-size:28px;color:#9fabc2">A made-up person. Real guesses from the local model.</div>
+  </div>
+
+  <div class="scene" id="g"><div class="band"></div>
+    <div class="abs split" id="g1" style="left:160px;top:110px;font-size:100px">16 questions with a secret in them.</div>
+    <div class="abs" id="grid" style="left:160px;top:310px"></div>
+    <div class="abs split" id="g2" style="left:160px;top:760px;font-size:100px">14 kept in.</div><div class="abs split red" id="g3" style="left:750px;top:760px;font-size:100px">2 got out.</div>
+    <div class="abs small" id="g4" style="left:160px;top:920px;width:1500px">Fresh test questions, written by me and scored once. Both leaks have been fixed since.</div>
+  </div>
+
+  <div class="scene" id="h"><div class="fill" style="background:var(--cover)"></div>
+    <img class="abs rose" id="rose2" src="../../frontend/static/guilloche-rosette.svg" style="left:1120px;top:140px;width:800px;height:800px;opacity:.9">
+    <div class="abs split" id="h1" style="left:140px;top:250px;font-size:170px;color:#fff;letter-spacing:-.04em">OmniQuery</div>
+    <div class="abs split" id="h2" style="left:140px;top:470px;font-size:84px;font-weight:600;color:var(--gold);letter-spacing:-.025em">See what leaves.</div>
+    <div class="abs split" id="h3" style="left:140px;top:640px;font-size:46px;font-weight:500;color:#dfe5ef;letter-spacing:-.01em">github.com/Omm28/OmniQuery</div>
+    <div class="abs mono" id="mrz" style="left:0;right:0;bottom:0;height:150px;line-height:150px;padding-left:140px;background:#e8e4d8;font-size:46px;letter-spacing:.14em;white-space:pre;overflow:hidden"></div>
+  </div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const clamp = (x) => Math.min(1, Math.max(0, x));
+const out = (x) => 1 - Math.pow(1 - clamp(x), 4), io = (x) => { x = clamp(x); return x < .5 ? 8 * x ** 4 : 1 - Math.pow(-2 * x + 2, 4) / 2; }, inn = (x) => clamp(x) ** 3;
+const p = (t, at, dur, e = out) => e((t - at) / dur), mix = (a, b, x) => a + (b - a) * x;
+const tf = (el, o) => { el.style.transform = `translate3d(${o.x ?? 0}px,${o.y ?? 0}px,0) rotate(${o.r ?? 0}deg) scale(${o.s ?? 1})`; if (o.o !== undefined) el.style.opacity = o.o; };
+// Words rise out of their own line, one after another, and leave upwards.
+document.querySelectorAll(".split").forEach((el) => { el.innerHTML = el.textContent.split(" ").map((w) => `<span class="w"><i>${w}</i></span>`).join(" "); });
+const say = (el, t, at, leave = 1e9, gap = .045) => [...el.querySelectorAll("i")].forEach((w, k) => { const a = p(t, at + k * gap, .7), b = p(t, leave + k * .018, .32, inn); w.style.transform = `translate3d(0,${(1 - a) * 122 - b * 122}%,0)`; });
+// The camera over a 1280×800 page: keeps (cx, cy) in the middle of a w×h window at a zoom.
+const camera = (el, w, h, a, b, x) => { const z = mix(a[2], b[2], x), cx = mix(a[0], b[0], x), cy = mix(a[1], b[1], x); el.style.transform = `translate3d(${Math.min(0, Math.max(w - 1280 * z, w / 2 - cx * z))}px,${Math.min(0, Math.max(h - 800 * z, h / 2 - cy * z))}px,0) scale(${z})`; };
+
+const ASK = [["My name is "], ["Bruce Wayne", 1], [" and I live at "], ["42 MG Road,", 1], [" Bangalore "], ["560001.", 1], [" Any music festivals nearby this month?"]];
+$("ask").innerHTML = ASK.map(([s, hide]) => { const c = [...s].map((x) => `<s style="text-decoration:none">${x}</s>`).join(""); return hide ? `<span class="bar">${c}<b></b></span>` : c; }).join("");
+const LETTERS = [...$("ask").querySelectorAll("s")], BARS = [...$("ask").querySelectorAll(".bar > b")];
+$("grid").innerHTML = "<div></div>".repeat(16); const CELLS = [...$("grid").children], LEAK = [5, 12];
+const MRZ = "SEARCHES<<LEAVE<<SECRETS<<STAY<<<<<<<<<<<<<<<<<<<<<";
+
+const SCENES = [
+  ["a", 0, 3, (t) => { say($("a1"), t, .05, 2.72); say($("a2"), t, 1.2, 2.72, .08); }],
+  ["b", 3, 8.5, (t) => {
+    const n = clamp((t - .15) / 2.1) * LETTERS.length; LETTERS.forEach((l, k) => { l.style.opacity = k < n ? 1 : 0; });
+    BARS.forEach((b, k) => { b.style.transform = `scaleX(${p(t, [3, 3.5, 3.62][k], .38, io)})`; }); say($("b2"), t, 3.95);
+  }],
+  ["c", 8.5, 11.5, (t) => {
+    $("wipe").style.clipPath = `circle(${p(t, 0, .8, io) * 2000}px at 520px 270px)`; const a = p(t, .35, 1); tf($("rose"), { s: mix(.5, 1, a), r: mix(-50, 0, a) + t * 7, o: clamp((t - .35) / .25) });
+    say($("c1"), t, .5); say($("c2"), t, 1, 1e9, .05);
+  }],
+  // The search and the two private details all head for the line. Only the search gets over it.
+  ["d", 11.5, 17, (t) => {
+    const w = p(t, 0, .7); $("web").style.transform = `translate3d(${(1 - w) * 910}px,0,0)`; $("line").style.clipPath = `inset(0 0 ${(1 - p(t, .3, .7)) * 100}% 0)`;
+    $("d3").style.opacity = $("d4").style.opacity = p(t, .5, .4); say($("d1"), t, .3);
+    [["k1", 1.5, 620], ["k2", 1.68, 420]].forEach(([id, at, far], k) => { const wide = $(id).offsetWidth, max = 1006 - 120 - wide, hit = at + .5, go = p(t, at, .5, inn) * max, back = p(t, hit, .8) * (max - 0); const x = t < hit ? go : max - back; tf($(id), { x, o: p(t, .7 + k * .1, .4) }); $(id).style.color = $(id).style.borderColor = t >= hit ? "#9d2a3c" : "#0f1720"; });
+    $("d5").style.opacity = p(t, 2.55, .4);
+    const x = p(t, 2.5, 1, io); tf($("q"), { x: mix(-2100, 0, x), o: 1 - p(t, 3.72, .08) });
+    const s = p(t, 3.62, .16, inn); tf($("st"), { s: mix(1.9, 1, s), r: -4, o: clamp((t - 3.62) / .1) });
+    const shake = t > 3.78 ? Math.exp(-(t - 3.78) * 14) * Math.sin((t - 3.78) * 90) * 9 : 0; $("d").style.transform = `translate3d(0,${shake}px,0)`;
+  }],
+  ["e", 17, 21, (t) => {
+    tf($("ew"), { y: (1 - p(t, 0, .8)) * 980 }); say($("e1"), t, .25); camera($("ec"), 1344, 840, [640, 400, 1.05], [860, 240, 2.05], p(t, 1.1, 1.5, io));
+  }],
+  ["f", 21, 30, (t) => {
+    say($("f1"), t, .05, 1.65); say($("f2"), t, .5, 1.65, .1);
+    tf($("fw"), { y: (1 - p(t, 1.95, .8)) * 1040 }); say($("f3"), t, 2.2); say($("f4"), t, 3, 1e9, .03); $("f5").style.opacity = p(t, 3.6, .5);
+    if (t < 5.2) camera($("fc"), 1344, 900, [640, 400, 1.125], [690, 320, 1.72], p(t, 3, 1.4, io)); else camera($("fc"), 1344, 900, [690, 320, 1.72], [690, 540, 1.72], p(t, 5.2, 2, io));
+  }],
+  ["g", 30, 34.5, (t) => {
+    say($("g1"), t, .05);
+    CELLS.forEach((c, k) => { const a = p(t, .35 + k * .03, .4), at = 1.5 + k * .04, f = clamp((t - at) / .3), leak = LEAK.includes(k), on = f > .5; c.style.opacity = clamp((t - .35 - k * .03) / .1); c.style.transform = `scale(${mix(.6, 1, a)}) scaleX(${Math.abs(Math.cos(f * Math.PI))})`; c.textContent = !on ? "" : leak ? "EXIT" : "KEPT"; c.style.background = !on ? "#0f1720" : leak ? "#9d2a3c" : "#e4ece6"; c.style.color = leak ? "#fff" : "#2f6b5c"; });
+    say($("g2"), t, 2); say($("g3"), t, 2.5); $("g4").style.opacity = p(t, 2.9, .4);
+  }],
+  ["h", 34.5, 39, (t) => {
+    const a = p(t, 0, 1.1); tf($("rose2"), { s: mix(.6, 1, a), r: t * 6 - 40 * (1 - a), o: clamp(t / .3) * .9 }); say($("h1"), t, .15); say($("h2"), t, .5, 1e9, .08); say($("h3"), t, 1);
+    $("mrz").textContent = MRZ.slice(0, Math.floor(clamp((t - 1) / 1.4) * MRZ.length)); tf($("mrz"), { y: (1 - p(t, .6, .5)) * 150 });
+  }],
+];
+const DURATION = 39;
+function seek(t) { for (const [id, a, b, draw] of SCENES) { const on = t >= a && t < b; $(id).style.visibility = on ? "visible" : "hidden"; if (on) draw(t - a); } }
+window.ready = Promise.all([document.fonts.load("700 100px Sans"), document.fonts.load("400 30px Mono"), document.fonts.load("700 30px Mono"), ...[...document.images].map((i) => i.decode())]).then(() => { seek(0); return DURATION; });
+if (!location.hash.includes("render")) window.ready.then(() => { document.body.style.zoom = Math.min(innerWidth / 1920, innerHeight / 1080); const t0 = performance.now(); (function f() { seek(((performance.now() - t0) / 1000) % DURATION); requestAnimationFrame(f); })(); });
+</script>
+</body>
+</html>
